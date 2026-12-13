@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/GravityCloud.csproj" />
+  <Project Path="tests/GravityCloud.Tests.csproj" />
+  <Folder Name="/tools/">
+    <Project Path="tools/Shaders/Shaders.csproj" />
+  </Folder>
+</Solution>

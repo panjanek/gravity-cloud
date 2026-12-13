@@ -1,0 +1,100 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace GravityCloud;
+
+sealed record Options(Model Model, int Width, int Height, string Backend, bool Hud, bool Paused,
+    int Color, float Exposure, int[] Steps, CameraAction[] Actions, string Output, int Benchmark,
+    double? ThetaOverride, double? StepOverride, float ParticleSize, bool Fullscreen)
+{
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase, IncludeFields = true, WriteIndented = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
+    };
+
+    public const string Usage = """
+        Gravity Cloud
+          --n 16384 --seed 42 --preset warm|cold|rotating --solver tree|direct
+          --theta 0.5 --epsilon 0.02 --dt 0.001953125 --workers 12
+          --size 1280x800 --backend auto|vulkan|direct3d12|metal
+          --color ice|speed|radial --exposure 1 --particle-size 1
+          --paused --fullscreen --no-config    H toggles the controls window
+          --hud    Add a caption to automated captures
+          --capture-steps 0,64,128 --camera orbit-test.json --out captures
+          --benchmark 30     Run CPU steps without a window
+        Press F1 for controls in the live window.
+        """;
+
+    public static Options Parse(string[] args)
+    {
+        int n = 16384, seed = 42, w = 1280, h = 800, benchmark = 0, color = 1;
+        int workers = Math.Max(Environment.ProcessorCount - 2, 1);
+        string backend = "auto", preset = "warm", solver = "tree", output = "captures";
+        int[] steps = [];
+        CameraAction[] actions = [];
+        bool? hud = null;
+        bool paused = false, fullscreen = false;
+        double epsilon = 0.02;
+        double? theta = null, dt = null;
+        float exposure = 1, particleSize = 1;
+        for (int i = 0; i < args.Length; ++i)
+        {
+            string key = args[i];
+            string Next() => ++i < args.Length ? args[i] : throw new ArgumentException($"Missing value for {key}");
+            switch (key)
+            {
+                case "--n": n = int.Parse(Next()); break;
+                case "--seed": seed = int.Parse(Next()); break;
+                case "--preset": preset = Next(); break;
+                case "--solver": solver = Next(); break;
+                case "--theta": theta = double.Parse(Next()); break;
+                case "--epsilon": epsilon = double.Parse(Next()); break;
+                case "--dt": dt = double.Parse(Next()); break;
+                case "--workers": workers = int.Parse(Next()); break;
+                case "--backend": backend = Next(); break;
+                case "--color": color = Array.IndexOf(new[] { "ice", "speed", "radial" }, Next()); break;
+                case "--exposure": exposure = float.Parse(Next()); break;
+                case "--particle-size": particleSize = float.Parse(Next()); break;
+                case "--fullscreen": fullscreen = true; break;
+                case "--out": output = Next(); break;
+                case "--hud": hud = true; break;
+                case "--no-config":
+                case "--no-hud": hud = false; break;
+                case "--paused": paused = true; break;
+                case "--benchmark": benchmark = int.Parse(Next()); break;
+                case "--size":
+                    string[] size = Next().Split('x');
+                    if (size.Length != 2) throw new ArgumentException("Expected --size WIDTHxHEIGHT");
+                    w = int.Parse(size[0]); h = int.Parse(size[1]);
+                    break;
+                case "--capture-steps":
+                    steps = Next().Split(',').Select(int.Parse).Distinct().Order().ToArray();
+                    break;
+                case "--camera":
+                    actions = JsonSerializer.Deserialize<CameraAction[]>(File.ReadAllText(Next()), Json)
+                        ?? throw new ArgumentException("Expected an array of camera actions");
+                    break;
+                default: throw new ArgumentException($"Unrecognized option {key}");
+            }
+        }
+        double step = dt ?? DefaultStep(preset);
+        double opening = theta ?? DefaultTheta(preset);
+        if (n is < 2 or > 4000000 || workers is < 1 or > 1024 || w is < 64 or > 16384 || h is < 64 or > 16384
+            || !(opening is > 0 and <= 2 && epsilon is >= 1e-9 and <= 10 && step is > 0 and <= 1)
+            || !(exposure is > 0 and <= 100) || color < 0 || benchmark < 0 || steps.Any(s => s < 0)
+            || !(particleSize is >= 0.25f and <= 3f)
+            || preset is not ("warm" or "cold" or "rotating") || solver is not ("direct" or "tree")
+            || backend is not ("auto" or "vulkan" or "direct3d12" or "metal"))
+            throw new ArgumentException("Out-of-range or unknown option value. See --help.");
+        if (actions.Length > 0 && (steps.Length == 0 || actions.Any(a => a.Step < 0)))
+            throw new ArgumentException("Use --capture-steps and nonnegative camera step numbers for replay.");
+        return new(new(n, seed, preset, solver, opening, epsilon, step, workers),
+            w, h, backend, hud ?? steps.Length == 0, paused, color, exposure,
+            steps, actions.OrderBy(a => a.Step).ToArray(), output, benchmark, theta, dt, particleSize, fullscreen);
+    }
+
+    public static double DefaultStep(string preset) => preset == "cold" ? 1.0/2048 : 1.0/512;
+    public static double DefaultTheta(string preset) => preset == "cold" ? 0.3 : 0.5;
+}

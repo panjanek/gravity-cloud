@@ -1,0 +1,4 @@
+* text=auto
+*.spv binary
+*.dxil binary
+*.png binary

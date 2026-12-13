@@ -1,0 +1,85 @@
+using System.Numerics;
+
+namespace GravityCloud;
+
+record CameraAction(int Step, string Action, float X = 0.5f, float Y = 0.5f, float Dx = 0, float Dy = 0, float Amount = 0);
+
+sealed class Camera
+{
+    const float Focal = 1.20710678f; // 45 degree vertical field of view
+    public Quaternion Rotation { get; private set; } = Quaternion.Identity;
+    public Vector3 Pivot { get; private set; }
+    public float Distance { get; private set; } = 3.1f;
+    public float ReferenceDistance { get; private set; } = 3;
+    public Vector3 Right => Vector3.Transform(Vector3.UnitX, Rotation);
+    public Vector3 Up => Vector3.Transform(Vector3.UnitY, Rotation);
+    public Vector3 Forward => Vector3.Transform(-Vector3.UnitZ, Rotation);
+    public Vector3 Eye => Pivot - Forward * Distance;
+
+    // Mouse positions are fractions of the viewport, shared by live input and replay.
+    public void Apply(CameraAction input, float aspect, Body[] bodies)
+    {
+        float x = input.X, y = input.Y;
+        switch (input.Action)
+        {
+            case "orbit":
+                Vector3 p = OnBall(x, y, aspect);
+                Vector3 q = OnBall(x + input.Dx, y + input.Dy, aspect);
+                var turn = new Quaternion(Vector3.Cross(q, p), 1 + Vector3.Dot(q, p));
+                if (turn.LengthSquared() > 1e-10f) Rotation = Quaternion.Normalize(Rotation * turn);
+                break;
+            case "pan":
+                Pivot += (Up * input.Dy - Right * (aspect * input.Dx)) * (Distance / Focal);
+                break;
+            case "dolly":
+                float distance = Math.Clamp(Distance * MathF.Pow(0.86f, input.Amount), 0.012f, 100000);
+                Pivot += (Right * ((x - 0.5f) * aspect) + Up * (0.5f - y)) * ((Distance - distance) / Focal);
+                Distance = distance;
+                break;
+            case "focus":
+                Pick(x, y, aspect, bodies);
+                break;
+            case "home":
+                Rotation = Quaternion.Identity;
+                Pivot = Vector3.Zero;
+                float[] radii = Array.ConvertAll(bodies, body => body.Point.Length());
+                Array.Sort(radii);
+                Distance = Math.Max(0.04f, 3.05f * radii[(int)((radii.Length - 1) * 0.95)] / Math.Min(aspect, 1));
+                ReferenceDistance = Distance;
+                break;
+            default: throw new ArgumentException($"Unknown camera action '{input.Action}'.");
+        }
+    }
+
+    static Vector3 OnBall(float x, float y, float aspect)
+    {
+        float u = (2 * x - 1) * aspect, v = 1 - 2 * y;
+        float r2 = u * u + v * v;
+        float z = r2 < 0.5f ? MathF.Sqrt(1 - r2) : 0.5f / MathF.Sqrt(r2);
+        return Vector3.Normalize(new Vector3(u, v, z));
+    }
+
+    void Pick(float x, float y, float aspect, Body[] bodies)
+    {
+        Vector3 eye = Eye, forward = Forward, right = Right, up = Up, chosen = Pivot;
+        float best = 0.025f * 0.025f, distance = Distance;
+        foreach (var b in bodies)
+        {
+            var d = b.Point - eye;
+            float depth = Vector3.Dot(d, forward);
+            if (depth < 0.012f) continue;
+            float dx = Focal * Vector3.Dot(d, right) / depth - (x - 0.5f) * aspect;
+            float dy = Focal * Vector3.Dot(d, up) / depth - (0.5f - y);
+            float score = dx * dx + dy * dy;
+            if (score >= best) continue;
+            best = score;
+            chosen = b.Point;
+            distance = depth;
+        }
+        Pivot = chosen;
+        Distance = distance;
+    }
+
+    public Vector4[] Uniforms(int width, int height, int color, float particleSize) =>
+        [new(Eye, ReferenceDistance), new(Right, particleSize), new(Up, 0), new(Forward, 0), new(width, height, Focal * height, color)];
+}
