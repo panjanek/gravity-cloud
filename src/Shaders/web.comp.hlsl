@@ -1,0 +1,193 @@
+// Mesh spacing = 1. Periodic matter-only universe, time = log(a).
+// RW buffers retained on the GPU between compute passes.
+#define M 128
+#define LOGM 7
+#ifndef shade
+RWStructuredBuffer<float4> particles : register(u1, space1);
+RWStructuredBuffer<uint> field : register(u0, space1);
+#endif
+cbuffer Uniforms : register(b0, space2) {
+    uint count, axis;
+    float dt, decay;
+#if defined(project) || defined(shade)
+    float4 center; // xyz in box units, w = half slice thickness
+    float4 right;  // xy basis scaled to pixels per unit
+    float4 down;
+    float4 normal;
+    float4 extent; // world AABB of visible slab
+    uint width, height;
+    float gain, reserved;
+#endif
+};
+#if !defined(project) && !defined(shade)
+#define S (M*M*M)
+#define Q 1024
+uint cell(uint3 p) {
+    p &= M-1;
+    return p.x + M*(p.y + M*p.z);
+}
+uint3 corner(uint i) { return uint3(i, i>>1, i>>2) & 1; }
+float weight(uint3 b, float3 t) {
+    float3 w = lerp(1-t, t, float3(b));
+    return w.x*w.y*w.z;
+}
+[numthreads(256,1,1)]
+void clearGrid(uint i : SV_DispatchThreadID) {
+    field[i]=0;
+}
+[numthreads(128,1,1)]
+void deposit(uint i : SV_DispatchThreadID) {
+    if(i>=count) return;
+    float3 x=particles[i].xyz;
+    uint3 base=(uint3)floor(x);
+    float3 t=frac(x);
+    [unroll] for(uint j=0;j<8;j++){
+        uint3 b=corner(j);
+        uint mass=uint(round(Q*weight(b,t)));
+        InterlockedAdd(field[2*cell(base+b)],mass);
+    }
+}
+groupshared float2 sharedData[M];
+uint offset(uint row,uint k){
+    uint s=row%M, t=row/M;
+    return axis==0 ? cell(uint3(k,s,t)) : (axis==1 ? cell(uint3(s,k,t)) : cell(uint3(s,t,k)));
+}
+float2 readComplex(uint i,bool first){
+    if(first) return float2(float(field[2*i])*(float(S)/float(count*Q))-1,0);
+    return asfloat(uint2(field[2*i],field[2*i+1]));
+}
+void storeComplex(uint i,float2 a,bool solve){
+    if(solve){
+        // Discrete periodic Poisson operator. The zero mode has no peculiar force.
+        uint3 p=uint3(i%M,(i/M)%M,i/(M*M));
+        float3 v=sin((3.14159265359/M)*float3(p));
+        a=i==0 ? float2(0,0) : a*(-0.25/dot(v,v));
+    }
+    field[2*i]=asuint(a.x);
+    field[2*i+1]=asuint(a.y);
+}
+void transform(uint row,uint t,bool inv){
+    uint a=offset(row,t), b=offset(row,t+M/2);
+    uint k=reversebits(t) >> (32-LOGM);
+    sharedData[k]=readComplex(a,!inv && axis==0);
+    sharedData[k+1]=readComplex(b,!inv && axis==0);
+    GroupMemoryBarrierWithGroupSync();
+    [unroll] for(uint halfLen=1;halfLen<M;halfLen*=2){
+        uint r=t % halfLen;
+        uint index=t*2-r;
+        float angle=(inv ? 3.14159265359 : -3.14159265359)*r/halfLen;
+        float sn,cs;
+        sincos(angle,sn,cs);
+        float2 x=sharedData[index], y=sharedData[index+halfLen];
+        float2 z=float2(cs*y.x-sn*y.y,sn*y.x+cs*y.y);
+        sharedData[index]=x+z;
+        sharedData[index+halfLen]=x-z;
+        GroupMemoryBarrierWithGroupSync();
+    }
+    float sc=inv ? (1.0/M) : 1;
+    storeComplex(a,sharedData[t]*sc,!inv && axis==2);
+    storeComplex(b,sharedData[t+M/2]*sc,!inv && axis==2);
+}
+[numthreads(M/2,1,1)]
+void forwardFFT(uint row:SV_GroupID,uint t:SV_GroupIndex) {transform(row,t,false);}
+[numthreads(M/2,1,1)]
+void inverseFFT(uint row:SV_GroupID,uint t:SV_GroupIndex) {transform(row,t,true);}
+float phi(uint3 p){ return asfloat(field[2*cell(p)]); }
+[numthreads(128,1,1)]
+void gradient(uint i:SV_DispatchThreadID){
+    if(i>=S)return;
+    uint3 p=uint3(i%M,(i/M)%M,i/(M*M));
+    uint3 dx=uint3(1,0,0),dy=dx.zxy,dz=dx.yzx;
+    // -3/2 grad of the inverse Laplacian of density contrast.
+    float3 g=0.75*float3(phi(p-dx)-phi(p+dx),phi(p-dy)-phi(p+dy),phi(p-dz)-phi(p+dz));
+    field[2*S+i]=asuint(g.x);
+    field[3*S+i]=asuint(g.y);
+    field[4*S+i]=asuint(g.z);
+}
+[numthreads(128,1,1)]
+void advance(uint i:SV_DispatchThreadID){
+    if(i>=count)return;
+    float3 x=particles[i].xyz;
+    uint3 base=(uint3)floor(x);
+    float3 t=frac(x), g=0;
+    [unroll] for(uint j=0;j<8;j++){
+        uint3 b=corner(j);
+        uint a=cell(base+b);
+        g+=weight(b,t)*asfloat(uint3(field[2*S+a],field[3*S+a],field[4*S+a]));
+    }
+    float3 v=particles[count+i].xyz*decay+2*(1-decay)*g;
+    x+=dt*v;
+    x-=floor(x/M)*M;
+    // A sub-ulp negative crossing can round to exactly M on wrap.
+    x-=step(M,x)*M;
+    particles[i]=float4(x,1);
+    particles[count+i]=float4(v,0);
+}
+
+#elif defined(project)
+// Project all periodic copies in the view volume. The axis-aligned bounds
+// avoid testing 27 copies per particle and keep the slice seamless on orbit.
+[numthreads(128,1,1)]
+void project(uint i : SV_DispatchThreadID) {
+    if (i >= count) return;
+    float3 pos = particles[i].xyz / M - center.xyz;
+    int3 lo = (int3)ceil(-extent.xyz - pos);
+    int3 hi = (int3)floor(extent.xyz - pos);
+    for (int z = lo.z; z <= hi.z; z++)
+    for (int y = lo.y; y <= hi.y; y++)
+    for (int x = lo.x; x <= hi.x; x++) {
+        float3 delta = pos + float3(x,y,z);
+        float depth = abs(dot(delta, normal.xyz));
+        if (depth >= center.w) continue;
+        float2 xy = float2(dot(delta, right.xyz), dot(delta, down.xyz))
+                  + 0.5 * float2(width, height) - 0.5;
+        int2 base = (int2)floor(xy);
+        float2 f = frac(xy);
+        float weightZ = 1 - smoothstep(0.7 * center.w, center.w, depth);
+        [unroll] for (uint j = 0; j < 4; j++) {
+            int2 c = int2(j & 1, j >> 1);
+            uint2 p = (uint2)(base + c);
+            if (p.x < width && p.y < height) {
+                float2 w = lerp(1-f, f, c);
+                InterlockedAdd(field[p.x + width*p.y], uint(round(1024*w.x*w.y*weightZ)));
+            }
+        }
+    }
+}
+#else
+RWTexture2D<float4> screen : register(u0, space1);
+StructuredBuffer<uint> histogram : register(t0, space0);
+// Separable 9-tap tent filter. A tile with a four-pixel halo lets
+// adjacent pixels share histogram reads and reduces lattice aliasing.
+groupshared float tile[24][24];
+groupshared float horizontal[24][16];
+[numthreads(16,16,1)]
+void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
+    for (uint j = t.y; j < 24; j += 16) {
+        for (uint i = t.x; i < 24; i += 16) {
+            int2 p = clamp(int2(group * 16) + int2(i,j) - 4, 0, int2(width,height)-1);
+            tile[j][i] = histogram[p.x + width*p.y];
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    for (uint row = t.y; row < 24; row += 16) {
+        float sum = 0;
+        [unroll] for (int x = 0; x < 9; x++)
+            sum += tile[row][t.x + x] * (5 - abs(x - 4));
+        horizontal[row][t.x] = sum;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint2 xy = group * 16 + t;
+    if (xy.x >= width || xy.y >= height) return;
+    float total = 0;
+    [unroll] for (int y = 0; y < 9; y++)
+        total += horizontal[t.y + y][t.x] * (5 - abs(y - 4));
+    float brightness = log2(1 + total * gain);
+    float3 rgb = float3(0.009,0.017,0.043)
+        + float3(0.067,0.162,0.315)*min(brightness,2.1)
+        + float3(0.207,0.25,0.14)*saturate((brightness-1.6)/1.3)
+        + float3(0.67,0.28,-0.23)*smoothstep(2.7,5.4,brightness)
+        + float3(0.15,0.16,0.51)*smoothstep(5.3,8.5,brightness);
+    screen[xy] = float4(rgb,1);
+}
+#endif

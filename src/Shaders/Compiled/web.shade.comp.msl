@@ -1,0 +1,114 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+struct type_Uniforms
+{
+    uint count;
+    uint axis;
+    float dt;
+    float decay;
+    float4 center;
+    float4 right;
+    float4 down;
+    float4 normal;
+    float4 extent;
+    uint width;
+    uint height;
+    float gain;
+    float reserved;
+};
+
+struct type_StructuredBuffer_uint
+{
+    uint _m0[1];
+};
+
+kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], const device type_StructuredBuffer_uint& histogram [[buffer(1)]], texture2d<float, access::write> screen [[texture(0)]], uint3 gl_WorkGroupID [[threadgroup_position_in_grid]], uint3 gl_LocalInvocationID [[thread_position_in_threadgroup]])
+{
+    threadgroup spvUnsafeArray<spvUnsafeArray<float, 24>, 24> tile;
+    threadgroup spvUnsafeArray<spvUnsafeArray<float, 16>, 24> horizontal;
+    do
+    {
+        uint _106;
+        _106 = gl_LocalInvocationID.y;
+        for (; _106 < 24u; _106 += 16u)
+        {
+            for (uint _114 = gl_LocalInvocationID.x; _114 < 24u; )
+            {
+                int2 _134 = clamp((int2(gl_WorkGroupID.xy * uint2(16u)) + int2(int(_114), int(_106))) - int2(4), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                tile[_106][_114] = float(histogram._m0[uint(_134.x) + (Uniforms.width * uint(_134.y))]);
+                _114 += 16u;
+                continue;
+            }
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (uint _146 = gl_LocalInvocationID.y; _146 < 24u; )
+        {
+            horizontal[_146][gl_LocalInvocationID.x] = ((((((((tile[_146][gl_LocalInvocationID.x] * float(5 - abs(-4))) + (tile[_146][gl_LocalInvocationID.x + 1u] * float(5 - abs(-3)))) + (tile[_146][gl_LocalInvocationID.x + 2u] * float(5 - abs(-2)))) + (tile[_146][gl_LocalInvocationID.x + 3u] * float(5 - abs(-1)))) + (tile[_146][gl_LocalInvocationID.x + 4u] * float(5 - abs(0)))) + (tile[_146][gl_LocalInvocationID.x + 5u] * float(5 - abs(1)))) + (tile[_146][gl_LocalInvocationID.x + 6u] * float(5 - abs(2)))) + (tile[_146][gl_LocalInvocationID.x + 7u] * float(5 - abs(3)))) + (tile[_146][gl_LocalInvocationID.x + 8u] * float(5 - abs(4)));
+            _146 += 16u;
+            continue;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        uint2 _224 = (gl_WorkGroupID.xy * uint2(16u)) + gl_LocalInvocationID.xy;
+        bool _235;
+        if (_224.x < Uniforms.width)
+        {
+            _235 = _224.y >= Uniforms.height;
+        }
+        else
+        {
+            _235 = true;
+        }
+        if (_235)
+        {
+            break;
+        }
+        float _308 = ((((((((horizontal[gl_LocalInvocationID.y][gl_LocalInvocationID.x] * float(5 - abs(-4))) + (horizontal[gl_LocalInvocationID.y + 1u][gl_LocalInvocationID.x] * float(5 - abs(-3)))) + (horizontal[gl_LocalInvocationID.y + 2u][gl_LocalInvocationID.x] * float(5 - abs(-2)))) + (horizontal[gl_LocalInvocationID.y + 3u][gl_LocalInvocationID.x] * float(5 - abs(-1)))) + (horizontal[gl_LocalInvocationID.y + 4u][gl_LocalInvocationID.x] * float(5 - abs(0)))) + (horizontal[gl_LocalInvocationID.y + 5u][gl_LocalInvocationID.x] * float(5 - abs(1)))) + (horizontal[gl_LocalInvocationID.y + 6u][gl_LocalInvocationID.x] * float(5 - abs(2)))) + (horizontal[gl_LocalInvocationID.y + 7u][gl_LocalInvocationID.x] * float(5 - abs(3)))) + (horizontal[gl_LocalInvocationID.y + 8u][gl_LocalInvocationID.x] * float(5 - abs(4)));
+        float _313 = log2(1.0 + (_308 * Uniforms.gain));
+        screen.write(float4((((float3(0.0089999996125698089599609375, 0.0170000009238719940185546875, 0.0430000014603137969970703125) + (float3(0.0670000016689300537109375, 0.162000000476837158203125, 0.314999997615814208984375) * precise::min(_313, 2.099999904632568359375))) + (float3(0.20700000226497650146484375, 0.25, 0.14000000059604644775390625) * fast::clamp((_313 - 1.60000002384185791015625) * 0.769230782985687255859375, 0.0, 1.0))) + (float3(0.670000016689300537109375, 0.2800000011920928955078125, -0.23000000417232513427734375) * smoothstep(2.7000000476837158203125, 5.400000095367431640625, _313))) + (float3(0.1500000059604644775390625, 0.1599999964237213134765625, 0.5099999904632568359375) * smoothstep(5.30000019073486328125, 8.5, _313)), 1.0), uint2(_224));
+        break;
+    } while(false);
+}

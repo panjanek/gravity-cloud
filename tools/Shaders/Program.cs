@@ -52,9 +52,21 @@ unsafe class Program
         foreach (string path in Directory.GetFiles(dir, "*.hlsl"))
         {
             string name = Path.GetFileNameWithoutExtension(path);
+            string sourceText = File.ReadAllText(path);
+            if (name == "web.comp")
+            {
+                foreach (string kernel in new[] { "clearGrid", "deposit", "forwardFFT", "inverseFFT", "gradient", "advance", "project", "shade" })
+                    Compile($"web.{kernel}.comp", $"#define {kernel} main\n" + sourceText);
+            }
+            else Compile(name, sourceText);
+        }
+        SDL_ShaderCross_Quit();
+
+        static void Compile(string name, string hlsl)
+        {
             Console.WriteLine(name);
             string output = Path.Combine(dir, "Compiled", name);
-            fixed (byte* entry = "main"u8, text = Encoding.UTF8.GetBytes(File.ReadAllText(path) + '\0'))
+            fixed (byte* entry = "main"u8, text = Encoding.UTF8.GetBytes(hlsl + '\0'))
             {
                 int stage = Path.GetExtension(name) switch
                 {
@@ -70,16 +82,16 @@ unsafe class Program
                 var binary = new Binary { Data = spv, Size = size, Stage = source.Stage, Entry = entry, Properties = 0 };
                 byte* metal = SDL_ShaderCross_TranspileMSLFromSPIRV(&binary);
                 Check(metal != null);
-                File.WriteAllText(output + ".msl", Marshal.PtrToStringUTF8((nint)metal));
+                string msl = Marshal.PtrToStringUTF8((nint)metal)!.TrimEnd();
+                File.WriteAllLines(output + ".msl", msl.Split('\n').Select(line => line.TrimEnd()));
                 SDL_free((nint)metal);
                 SDL_free((nint)spv);
                 byte* dxil = SDL_ShaderCross_CompileDXILFromHLSL(&source, &size);
                 Check(dxil != null);
                 File.WriteAllBytes(output + ".dxil", new ReadOnlySpan<byte>(dxil, (int)size));
                 SDL_free((nint)dxil);
-                if (name == "walk.comp") CompileWaveShader(path, output + ".wave.dxil");
+                if (name == "walk.comp") CompileWaveShader(Path.Combine(dir, name + ".hlsl"), output + ".wave.dxil");
             }
         }
-        SDL_ShaderCross_Quit();
     }
 }

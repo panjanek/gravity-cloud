@@ -65,7 +65,13 @@ sealed class Octree(int count, double epsilon, double theta, int workers) : IGra
     readonly Vec[] sorted = new Vec[count];
     readonly double[] potentials = new double[count];
     readonly ParallelOptions parallel = new() { MaxDegreeOfParallelism = workers };
-    readonly double eps2 = epsilon * epsilon, theta2 = theta * theta;
+    readonly double eps2 = epsilon * epsilon;
+    double requestedTheta = theta, theta2;
+    public double Theta
+    {
+        get => Volatile.Read(ref requestedTheta);
+        set => Volatile.Write(ref requestedTheta, value);
+    }
     public double BuildMs { get; private set; }
     public double WalkMs { get; private set; }
     public bool UsedGpu { get; private set; }
@@ -76,6 +82,9 @@ sealed class Octree(int count, double epsilon, double theta, int workers) : IGra
 
     public double Compute(Vec[] x, Vec[] a)
     {
+        // All workers and the GPU use a single opening angle for this evaluation.
+        double opening = Theta;
+        theta2 = opening * opening;
         long start = Stopwatch.GetTimestamp();
         double extent = 1;
         for (int i = 0; i < ids.Length; i++)

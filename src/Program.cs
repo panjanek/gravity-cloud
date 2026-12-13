@@ -16,7 +16,7 @@ static unsafe class Program
         {
             if (args.Contains("--help")) { Console.WriteLine(Options.Usage); return 0; }
             var options = Options.Parse(args);
-            if (options.Benchmark > 0 && !options.UseGpu) { Benchmark(options); return 0; }
+            if (options.Benchmark > 0 && !options.UseGpu && options.Web == null) { Benchmark(options); return 0; }
             Renderer.Check(SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO));
             if (options.Steps.Length == 0 && options.CompareSteps.Length == 0 && options.Benchmark == 0)
             {
@@ -26,9 +26,11 @@ static unsafe class Program
                 SDL_SetWindowMinimumSize(window, 640, 400);
             }
             using var renderer = new Renderer(window, options);
-            Console.WriteLine($"Gravity Cloud / {renderer.Backend} / {options.Model.N} bodies");
-            if (options.Benchmark > 0) Benchmark(options, renderer.Compute);
+            Console.WriteLine($"Gravity Cloud / {renderer.Backend} / {options.Web?.Count ?? options.Model.N} bodies");
+            if (options.Benchmark > 0 && options.Web != null) BenchmarkWeb(options, renderer);
+            else if (options.Benchmark > 0) Benchmark(options, renderer.Compute);
             else if (options.CompareSteps.Length > 0) AccuracyCheck.Run(options, renderer);
+            else if (window == null && options.Web != null) CaptureWeb(options, renderer);
             else if (window == null) Capture(options, renderer);
             else new Viewer(options, renderer, window).Run();
             return 0;
@@ -45,6 +47,34 @@ static unsafe class Program
             if (window != null) SDL_DestroyWindow(window);
             SDL_Quit();
         }
+    }
+
+    static void CaptureWeb(Options o, Renderer renderer)
+    {
+        using var web = renderer.CreateWeb(o.Web!);
+        var camera = Camera.Web(o.Slice);
+        int action = 0;
+        foreach (int target in o.Steps)
+        {
+            web.AdvanceTo(target);
+            while (action < o.Actions.Length && o.Actions[action].Step <= target)
+                camera.Apply(o.Actions[action++], (float)o.Width / o.Height, []);
+            SaveWeb(renderer, o.Output, $"step-{target:D6}", web, camera, o.Depth, o.Exposure, o.Hud);
+        }
+    }
+
+    public static void SaveWeb(Renderer renderer, string output, string name, WebMesh web,
+                               Camera camera, float depth, float exposure, bool caption = false)
+    {
+        Directory.CreateDirectory(output);
+        string prefix = Path.Combine(output, name);
+        var size = renderer.DrawWeb(web, 0, camera, depth, exposure, prefix + ".png", caption);
+        if (size.Width == 0) return;
+        var meta = new { mode = "web", web.Settings, mesh = WebSettings.Mesh, web.Step,
+            scaleFactor = WebSettings.Scale(web.Step), redshift = WebSettings.Redshift(web.Step),
+            camera, depth, exposure, renderer.Backend, size.Width, size.Height, hud = caption };
+        File.WriteAllText(prefix + ".json", JsonSerializer.Serialize(meta, Options.Json));
+        Console.WriteLine($"{prefix}.png   step {web.Step}   a={WebSettings.Scale(web.Step):F4}");
     }
 
     static void Capture(Options o, Renderer renderer)
@@ -94,6 +124,27 @@ static unsafe class Program
             particleSize, hud = caption, estimatedEnergy = model.Solver == "tree" };
         File.WriteAllText(prefix + ".json", JsonSerializer.Serialize(meta, Options.Json));
         Console.WriteLine($"{prefix}.png   t={state.Stats.Time:F4}   relative dE={state.Stats.RelativeEnergyError:P4}");
+    }
+
+    static void BenchmarkWeb(Options o, Renderer renderer)
+    {
+        using var web = renderer.CreateWeb(o.Web!);
+        var camera = Camera.Web(o.Slice);
+        renderer.DrawWeb(web, 1, camera, o.Depth, o.Exposure);
+        web.Rewind();
+        renderer.WaitIdle();
+        var times = new double[o.Benchmark];
+        for (int i = 0; i < times.Length; ++i)
+        {
+            long start = Stopwatch.GetTimestamp();
+            renderer.DrawWeb(web, 1, camera, o.Depth, o.Exposure);
+            renderer.WaitIdle();
+            times[i] = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+        }
+        Array.Sort(times);
+        Console.WriteLine($"Web physics + projection, {times.Length} steps / mean {times.Average():F2} ms " +
+            $"median {times[times.Length/2]:F2} ms p95 {times[(int)Math.Ceiling(times.Length * 0.95)-1]:F2} ms " +
+            $"({1000 / times.Average():F1} steps/s)");
     }
 
     static void Benchmark(Options o, GpuWalk? gpu = null)

@@ -2,16 +2,19 @@ using SkiaSharp;
 
 namespace GravityCloud;
 
-readonly record struct LogSlider(double Value, int Low, int High, int Ticks)
+readonly record struct SliderScale(double Value, double Low, double High, int Ticks, bool Linear = false)
 {
-    public float Position => (float)Math.Clamp((Math.Log2(Value) - Low)/(High-Low), 0, 1);
-    public double FromPosition(float t) =>
-        Math.Pow(2, Low + (High-Low) * Math.Round(Math.Clamp(t, 0, 1) * Ticks) / Ticks);
+    public float Position => (float)Math.Clamp(((Linear ? Value : Math.Log2(Value)) - Low)/(High-Low), 0, 1);
+    public double FromPosition(float t)
+    {
+        double v = Low + (High-Low) * Math.Round(Math.Clamp(t, 0, 1) * Ticks) / Ticks;
+        return Linear ? Math.Round(v, 6) : Math.Pow(2, v);
+    }
 }
 
 partial class ConfigWindow
 {
-    readonly Dictionary<Control, LogSlider> sliders = [];
+    readonly Dictionary<Control, SliderScale> sliders = [];
     static readonly SKColor Ink = new(238, 244, 252), Muted = new(163, 180, 203), Accent = new(95, 231, 210),
         Dark = new(12, 21, 35), Line = new(47, 64, 86), Tile = new(26, 40, 60), Active = new(22, 62, 70),
         Amber = new(255, 195, 115);
@@ -31,6 +34,8 @@ partial class ConfigWindow
 
     void Draw(SKCanvas c, PanelState s)
     {
+        bool web = s.Web != null;
+        bool finished = web && s.WebStep == WebSettings.Steps && s.Seeking == null;
         c.Clear(Dark);
         using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
         using var regular = SKTypeface.FromFamilyName(Caption.Family);
@@ -94,7 +99,7 @@ partial class ConfigWindow
         SKColor status = s.Paused ? Amber : Accent;
         Fill(status);
         c.DrawCircle(249, 37, 3.3f, paint);
-        Text(s.Paused ? "Paused" : "Running", 260, 42, 13, status, true);
+        Text(finished ? "Complete" : s.Seeking != null ? "Seeking" : s.Paused ? "Paused" : "Running", 260, 42, 13, status, true);
         Button(Control.Help, 338, 20, 34, 34);
         if (help) Icon(Cross, 355, 37, 19, Ink);
         else Text("?", 355, 43, 17, Ink, true, SKTextAlign.Center);
@@ -105,11 +110,11 @@ partial class ConfigWindow
             Text("Keyboard & mouse", 24, 111, 19, Ink, true);
             (string Label, string Key)[] items = [
                 ("Orbit", "Left drag"), ("Pan", "Right or middle drag"),
-                ("Move toward cursor", "Scroll"), ("Focus a particle", "Double-click"),
-                ("Fit cloud", "Home"), ("Fullscreen", "F   /   Esc to exit"),
+                ("Zoom toward cursor", "Scroll"), (web ? "Center slice" : "Focus a particle", "Double-click"),
+                ("Reset view", "Home"), ("Fullscreen", "F   /   Esc to exit"),
                 ("Pause or resume", "Space"), ("Single step", "Period"),
                 ("Playback speed", "[   /   ]"), ("Warm · Rest · Spin", "1   /   2   /   3"),
-                ("Restart · New seed", "R   /   Shift + R"), ("Cycle colors", "C"),
+                ("Restart · New seed", "R   /   Shift + R"), ("Cosmic Web · Cloud color", "4   /   C"),
                 ("Exposure", "−   /   +"), ("Capture · Include panel", "P   /   Shift + P"),
                 ("Toggle controls", "H"), ("Show shortcuts", "F1   /   ?")
             ];
@@ -125,62 +130,69 @@ partial class ConfigWindow
             return;
         }
 
+        void Choices(Control id, float start, float y, string[] labels, int selected)
+        {
+            float step = (378-start) / labels.Length;
+            for (int i = 0; i < labels.Length; i++)
+            {
+                float x = start + i*step;
+                bool active = i == selected;
+                Button(id, x, y, step-6, 34, i, active);
+                Text(labels[i], x+(step-6)/2, y+22, 14, active ? Accent : Ink, active, SKTextAlign.Center);
+            }
+        }
+        Choices(Control.Mode, 24, 64, ["Isolated cloud", "Cosmic Web"], web ? 1 : 0);
         void Metric(string label, string value, float x)
         {
-            Text(label, x, 84, 11, Muted, true);
-            Text(value, x, 108, 18, Ink, true);
+            Text(label, x, 120, 11, Muted, true);
+            Text(value, x, 143, 17, Ink, true);
         }
-        Metric("TIME", s.Stats.Time.ToString("0.000"), 24);
-        Metric("STEP", s.Stats.Step.ToString("N0"), 128);
-        Metric("FPS", s.Fps.ToString(), 232);
-        Metric("STEPS/S", s.StepsPerSecond.ToString(), 310);
+        Metric(web ? "SCALE  a" : "TIME", (web ? WebSettings.Scale(s.WebStep) : s.Stats.Time).ToString("0.000"), 24);
+        Metric(web ? "REDSHIFT  z" : "STEP", web ? WebSettings.Redshift(s.WebStep).ToString("0.00") : s.Stats.Step.ToString("N0"), 113);
+        Metric("FPS", s.Fps.ToString(), 202);
+        Metric("STEPS/S  ·  GOAL", $"{s.StepsPerSecond} / {60*s.Speed:0.#}", 267);
 
-        Button(Control.Pause, 24, 126, 118, 40, primary: true);
-        Icon(s.Paused ? Play : Pause, 46, 146, 18, Dark, 2.6f);
-        Text(s.Paused ? "Resume" : "Pause", 63, 151, 15, Dark, true);
+        Button(Control.Pause, 24, 158, 118, 40, primary: true);
+        Icon(s.Paused ? Play : Pause, 46, 178, 18, Dark, 2.6f);
+        Text(finished ? "Replay" : s.Paused ? "Resume" : "Pause", 63, 183, 15, Dark, true);
         (Control Id, string Path)[] tools = [(Control.Step, Step), (Control.Fit, Frame), (Control.Capture, Photo),
             (Control.Fullscreen, s.Fullscreen ? Shrink : Full)];
         for (int i = 0; i < tools.Length; ++i)
         {
             float x = 152 + i*57;
-            Button(tools[i].Id, x, 126, 49, 40);
-            Icon(tools[i].Path, x + 24.5f, 146, 20, Ink);
+            Button(tools[i].Id, x, 158, 49, 40);
+            Icon(tools[i].Path, x + 24.5f, 178, 20, Ink);
         }
-        Rule(185);
-        Text("Restart with", 24, 221, 16, Ink, true);
-        Text($"Seed {s.Model.Seed}", 323, 221, 13, Muted, false, SKTextAlign.Right);
-        Button(Control.NewSeed, 334, 200, 38, 30);
-        Icon(Shuffle, 353, 215, 18, Ink);
-        string[] names = ["Warm", "At rest", "Spin"];
-        int preset = s.Model.Preset switch { "cold" => 1, "rotating" => 2, _ => 0 };
-        for (int i = 0; i < 3; i++)
-        {
-            float x = 24 + i*119;
-            var ink = i == preset ? Accent : Ink;
-            Button(Control.Preset, x, 242, 110, 42, i, i == preset);
-            Text($"{i+1}", x+14, 268, 13, i == preset ? ink : Muted, true);
-            Text(names[i], x+64, 268, 15, ink, true, SKTextAlign.Center);
-        }
-        Text("Particles", 24, 321, 15, Ink);
-        Button(Control.Count, 181, 296, 191, 39, active: menu);
-        Text(s.Model.N.ToString("N0"), 196, 321, 16, Ink, true);
-        Icon(Arrow, 351, 316, 17, Muted);
-        bool tree = s.Model.Solver == "tree";
-        Text("Gravity", 24, 369, 15, Ink);
-        if (tree)
-        {
-            for (int i = 0; i < 2; ++i)
-            {
-                bool active = s.UseGpu == (i == 1);
-                float x = 181 + 98 * i;
-                Button(Control.Compute, x, 345, 93, 36, i, active);
-                Text(i == 0 ? "CPU" : "GPU", x + 46.5f, 368, 14, active ? Accent : Ink, true, SKTextAlign.Center);
-            }
-        }
-        else Right("CPU  ·  Direct", 369, Muted);
-        Rule(402);
 
-        void Slider(Control id, float baseline, string label, string value, LogSlider scale)
+        int count = s.Web?.Count ?? s.Model.N;
+        int seed = s.Web?.Seed ?? s.Model.Seed;
+        bool tree = s.Model.Solver == "tree";
+        Rule(212);
+        if (web)
+        {
+            Button(Control.Restart, 24, 224, 100, 32);
+            Text("Restart", 74, 245, 14, Ink, true, SKTextAlign.Center);
+        }
+        else Text("Restart with", 24, 245, 15, Ink, true);
+        Text($"Seed {seed}", 323, 245, 13, Muted, false, SKTextAlign.Right);
+        Button(Control.NewSeed, 334, 224, 38, 32);
+        Icon(Shuffle, 353, 240, 18, Ink);
+        if (!web)
+        {
+            int preset = s.Model.Preset switch { "cold" => 1, "rotating" => 2, _ => 0 };
+            Choices(Control.Preset, 24, 266, ["1  Warm", "2  At rest", "3  Spin"], preset);
+        }
+        else
+        {
+            Text("Gravity", 24, 287, 15, Ink);
+            Right("GPU   ·   128³ particle mesh", 287, Muted);
+        }
+        Text("Particles", 24, 332, 15, Ink);
+        Button(Control.Count, 181, 309, 191, 34, active: menu);
+        Text(count.ToString("N0"), 196, 332, 16, Ink, true);
+        Icon(Arrow, 351, 326, 17, Muted);
+
+        void Slider(Control id, float baseline, string label, string value, SliderScale scale)
         {
             sliders[id] = scale;
             Text(label, 24, baseline, 15, Ink);
@@ -204,41 +216,77 @@ partial class ConfigWindow
             c.DrawCircle(x, y, 3, paint);
         }
 
-        Slider(Control.Speed, 431, "Playback speed", $"{s.Speed:0.###}×", new(s.Speed, -3, 4, 7));
-        double denominator = 1/s.Model.Dt;
-        string dt = denominator == Math.Round(denominator) && denominator <= 100000 ?
-            $"1 / {denominator:0}" : s.Model.Dt.ToString("G5");
-        Slider(Control.Dt, 490, "Integration step", dt, new(s.Model.Dt, -13, -6, 7));
-        Rule(538);
-        Text("Color", 24, 580, 15, Ink);
-        string[] modes = ["Ice", "Speed", "Radial"];
-        for (int i = 0; i < modes.Length; i++)
+        if (s.Web is { } settings)
         {
-            float x = 103 + i*91;
-            Button(Control.Color, x, 557, 87, 36, i, i == s.Color);
-            Text(modes[i], x + 43.5f, 580, 14, i == s.Color ? Accent : Ink, i == s.Color, SKTextAlign.Center);
+            double contrast = pressed.Id == Control.Contrast ? preview ?? settings.Contrast : settings.Contrast;
+            Slider(Control.Contrast, 373, "Initial contrast", $"{contrast:0.000}", new(contrast, 0.025, 0.2, 35, true));
+            Rule(418);
+            int step = pressed.Id == Control.Progress ? (int)(preview ?? s.WebStep) : s.Seeking ?? s.WebStep;
+            Slider(Control.Progress, 446, "Expansion", $"Step {step} / {WebSettings.Steps}", new(step, 0, WebSettings.Steps, WebSettings.Steps, true));
+            Slider(Control.Speed, 506, "Playback speed", $"{s.Speed:0.###}×", new(s.Speed, -3, 2, 5));
+            Rule(550);
+            Slider(Control.Slice, 577, "Slice center", $"{100*s.Slice:0}%", new(s.Slice, 0, 1, 100, true));
+            Slider(Control.Depth, 633, "Slice thickness", $"{100*s.Depth:0}%", new(s.Depth, 0.02, 1, 98, true));
+            Slider(Control.Exposure, 689, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
+            Rule(733);
+            Text("Projected density", 24, 757, 13, Muted);
+            SKColor[] ramp = [new(10, 21, 46), new(26, 54, 105), new(52, 110, 178), new(107, 163, 209),
+                new(205, 198, 180), new(255, 216, 145), new(255, 251, 237)];
+            Text("Low", 168, 757, 12, Muted);
+            for (int i = 0; i < ramp.Length; i++)
+            {
+                Fill(ramp[i]);
+                c.DrawRect(200 + 19*i, 748, 19, 8, paint);
+            }
+            Right("High", 757, Muted, 12);
         }
-        Slider(Control.Size, 627, "Particle size", $"{s.Size:0.##}×", new(s.Size, -2, 1, 60));
-        Slider(Control.Exposure, 686, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
-        Rule(733);
-        Text(tree ? $"Barnes–Hut   θ {s.Model.Theta:0.##}" : "Direct gravity", 24, 757, 13, Muted);
-        Right($"{(tree ? "Est. " : "")}ΔE  {s.Stats.RelativeEnergyError:P3}", 757, Muted, 13);
-
-        bool warning = s.Stats.MaxDriftOverEpsilon > 0.25;
+        else
+        {
+            Text("Gravity", 24, 375, 15, Ink);
+            if (tree)
+            {
+                Choices(Control.Compute, 181, 352, ["CPU", "GPU"], s.UseGpu ? 1 : 0);
+                double theta = s.Model.Theta;
+                int quality = theta == 0.3 ? 0 : theta == 0.5 ? 1 : theta == 0.8 ? 2 : -1;
+                Choices(Control.Quality, 24, 395, ["Precise", "Balanced", "Fast"], quality);
+                Slider(Control.Theta, 453, "Opening angle  θ", $"{theta:0.###}", new(theta, 0.2, 1.2, 20, true));
+            }
+            else Right("CPU  ·  Direct", 375, Muted);
+            Slider(Control.Speed, 502, "Playback speed", $"{s.Speed:0.###}×", new(s.Speed, -3, 4, 7));
+            double denominator = 1/s.Model.Dt;
+            string dt = denominator == Math.Round(denominator) && denominator <= 100000 ?
+                $"1 / {denominator:0}" : s.Model.Dt.ToString("G5");
+            Slider(Control.Dt, 551, "Integration step", dt, new(s.Model.Dt, -13, -6, 7));
+            Text("Color", 24, 613, 15, Ink);
+            Choices(Control.Color, 103, 591, ["Ice", "Speed", "Radial"], s.Color);
+            Slider(Control.Size, 650, "Particle size", $"{s.Size:0.##}×", new(s.Size, -2, 1, 60));
+            Slider(Control.Exposure, 699, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
+            Rule(739);
+            Text(tree ? "Barnes–Hut" : "Direct gravity", 24, 758, 13, Muted);
+            Right($"{(tree ? "Est. " : "")}ΔE  {s.Stats.RelativeEnergyError:P3}", 758, Muted, 13);
+        }
+        bool warning = !web && s.Stats.MaxDriftOverEpsilon > 0.25;
         string hint = (pressed.Id != Control.None ? pressed.Id : hover.Id != Control.None ? hover.Id : focus.Id) switch
         {
             Control.Count or Control.CountOption => "Changing particle count restarts this preset.",
+            Control.Contrast => "Release to restart with this fluctuation strength.",
+            Control.Progress => "Release to seek. Earlier steps replay from the seed.",
+            Control.Slice => "Move the slice along the viewing direction.",
+            Control.Depth => "Fraction of the box included in the projection.",
+            Control.Theta or Control.Quality => "Larger θ is faster. Prefer 0.3 for At rest.",
+            Control.Mode => "Switch simulations. The selected mode restarts.",
             Control.Compute => "Switch the tree walk without restarting.",
             Control.Step => "Pause and advance one step  ·  Period",
-            Control.Fit => "Fit cloud  ·  Home",
+            Control.Fit => "Reset view  ·  Home",
             Control.Fullscreen => "Toggle fullscreen  ·  F",
-            Control.Capture => "Save cloud image and data  ·  P",
+            Control.Capture => "Save image and data  ·  P",
             Control.NewSeed => "Restart with a new seed  ·  Shift + R",
             Control.Preset => "Restart with this preset and the current seed.",
             Control.Dt => "Smaller steps improve integration accuracy.",
             Control.Speed => $"Request {60*s.Speed:0.#} steps/s. The actual rate depends on load.",
             Control.Size => "Apparent size only. Gravity is unchanged.",
             Control.Color => "Radial colors show inward and outward motion.",
+            _ when !web && s.Model.Preset == "cold" && tree && s.Model.Theta > 0.3 => "At rest is most accurate with Precise (θ 0.3).",
             _ => "H   Hide controls      F   Fullscreen      F1   Help"
         };
         Text(s.Message != "" ? s.Message : warning ? "Large drift. Reduce the integration step." : hint,
@@ -246,27 +294,27 @@ partial class ConfigWindow
 
         if (!menu)
         {
-            counts = s.Model.Solver == "tree" ? [1024, 2048, 4096, 8192, 16384, 32768, 65536, 98304, 131072]
+            counts = web ? WebSettings.Counts : tree ? [1024, 2048, 4096, 8192, 16384, 32768, 65536, 98304, 131072, 196608, 262144]
                 : [128, 256, 512, 1024, 2048, 4096, 8192];
-            selected = Math.Max(0, Array.IndexOf(counts, s.Model.N));
+            selected = Math.Max(0, Array.IndexOf(counts, count));
             return;
         }
         // The popup is modal to the config window. Clicks outside dismiss it.
         targets.Clear();
-        var box = SKRect.Create(181, 338, 191, 12 + 35 * counts.Length);
+        var box = SKRect.Create(181, 347, 191, 12 + 35 * counts.Length);
         Fill(new SKColor(0, 0, 0, 100));
-        c.DrawRoundRect(SKRect.Create(177, 342, 199, 16 + 35 * counts.Length), 10, 10, paint);
+        c.DrawRoundRect(SKRect.Create(177, 351, 199, 16 + 35 * counts.Length), 10, 10, paint);
         Fill(Tile);
         c.DrawRoundRect(box, 9, 9, paint);
         Stroke(Line);
         c.DrawRoundRect(box, 9, 9, paint);
         for (int i = 0; i < counts.Length; ++i)
         {
-            float y = 344 + i*35;
+            float y = 353 + i*35;
             Target t = new(Control.CountOption, SKRect.Create(186, y, 181, 35), counts[i]);
             targets.Add(t);
             if (i == selected || t == hover) { Fill(t == hover ? Line : Active); c.DrawRoundRect(t.Box, 6, 6, paint); }
-            bool current = s.Model.N == counts[i];
+            bool current = count == counts[i];
             Text(counts[i].ToString("N0"), 196, y+23, 15, current ? Accent : Ink, current);
             if (current) Icon(Check, 349, y+17, 18, Accent);
         }

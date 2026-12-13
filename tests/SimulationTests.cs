@@ -87,7 +87,7 @@ public class SimulationTests
     [Test]
     public void TimeStepSliderUsesPowersOfTwoAndClampsTheDrag()
     {
-        var scale = new LogSlider(1.0/512, -13, -6, 7);
+        var scale = new SliderScale(1.0/512, -13, -6, 7);
         Assert.That(scale.FromPosition(-1), Is.EqualTo(1.0/8192));
         Assert.That(scale.FromPosition(2), Is.EqualTo(1.0/64));
         Assert.That(scale.FromPosition(scale.Position), Is.EqualTo(scale.Value));

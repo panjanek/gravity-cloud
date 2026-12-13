@@ -1,8 +1,10 @@
 # Gravity Cloud
 
-A desktop 3D simulation of an isolated cloud of mutually gravitating particles. The CPU integrates equal masses in double precision. SDL3 renders the particles on the GPU. Blue particles move slowly and gold particles move quickly in the default view.
+A desktop 3D gravity simulator with two modes. **Isolated cloud** uses a double-precision CPU integrator and switchable CPU or GPU Barnes–Hut gravity. **Cosmic Web** evolves a periodic, expanding volume entirely on the GPU. SDL3 displays the result and a separate control panel.
 
 ![16,384 rotating particles at step 880](docs/rotating.png)
+
+![Cosmic Web at step 512, projected through 20% of the box](docs/cosmic-web.png)
 
 ## Run
 
@@ -11,6 +13,8 @@ Install the .NET 10 SDK and start from this directory. Use Release for interacti
 ```sh
 dotnet run -c Release --project src
 dotnet run -c Release --project src -- --compute gpu --n 65536
+dotnet run -c Release --project src -- --compute gpu --fast --n 196608
+dotnet run -c Release --project src -- --mode web --n 2097152
 dotnet test GravityCloud.slnx -c Release -m:1
 ```
 
@@ -26,36 +30,52 @@ SDL selects a GPU backend automatically. Use `--backend vulkan`, `--backend dire
 
 The main view contains only particles. Move the separate [controls window](docs/controls.png) onto a second monitor or hide it with **H**. It requests 94% opacity on desktops that support transparency. Closing the controls hides them. Closing the main view quits the application.
 
-Try **3** to give the cloud a gentle spin, then **F** for fullscreen. Entering fullscreen hides the controls. Returning to windowed mode restores their previous visibility. Use `--fullscreen` or `--no-config` to change startup behavior.
+Try **3** to give the cloud a gentle spin or **4** to switch to Cosmic Web. Switching modes starts a new simulation. **F** enters fullscreen and hides the controls. Returning to windowed mode restores their previous visibility. Use `--fullscreen` or `--no-config` to change startup behavior.
 
 | Input | Effect |
 |---|---|
 | Left drag | Orbit the current pivot |
 | Right or middle drag | Pan in the camera plane |
 | Wheel | Travel forward or backward toward the cursor |
-| Double-click a particle | Center the orbit on its current position |
-| Home | Fit the inner 95% of the cloud and reset orientation |
+| Double-click | Focus a cloud particle or center the selected point in the web slice |
+| Home | Fit the inner 95% of the cloud or reset web orientation, zoom and slice center |
 | F | Enter or leave fullscreen |
 | Esc | Leave fullscreen, dismiss a menu or hide the controls |
 | Space or period | Toggle pause or advance one fixed step |
 | `[` and `]` | Halve or double the requested playback rate |
 | 1, 2 or 3 | Restart with warm velocities, at rest or with spin |
+| 4 | Switch to Cosmic Web |
 | R or Shift+R | Replay this seed or generate a new one |
-| C | Cycle speed, radial motion and ice colors |
+| C | Cycle speed, radial motion and ice colors in cloud mode |
 | Minus or equals | Adjust exposure |
-| P | Save a clean cloud PNG and simulation JSON in the capture directory |
+| P | Save a clean PNG and simulation metadata in the capture directory |
 | Shift+P | Also save the visible controls as a separate PNG |
 | H | Show or hide the controls |
 | ? or F1 | Show keyboard and mouse shortcuts |
 | Tab, Enter, arrows | Select, activate and adjust controls |
 
-The particle dropdown restarts the current preset with the same seed. It offers 1,024 to 131,072 bodies with Barnes–Hut and 128 to 8,192 with direct gravity. Selecting a preset restores its default integration step and opening angle unless overridden on the command line. **R** keeps the current settings.
+### Isolated cloud
+
+The particle dropdown restarts the current preset with the same seed. It offers 1,024 to 262,144 bodies with Barnes–Hut and 128 to 8,192 with direct gravity. Selecting a preset restores its default integration step unless overridden on the command line. **R** keeps the current settings.
+
+Change the opening angle during playback with **Precise** (θ = 0.3), **Balanced** (0.5), **Fast** (0.8) or the slider. Larger angles accept more distant groups as single masses. Warm and Spin share the last selected angle. At rest starts at 0.3 because its denser collapse is more sensitive to errors. The command-line flag `--fast` preserves this distinction. An explicit `--theta` sets the starting angle for all presets. Changing θ can shift the estimated energy, which is still compared with the original baseline.
 
 Select **CPU** or **GPU** in the **Gravity** row to switch the Barnes–Hut force calculation at the next evaluation. The switch preserves positions, velocities, camera, time and the original energy baseline. The selection survives restarts in this session. The default is CPU. The direct solver supports CPU only. If GPU compute initialization or dispatch fails, interactive playback reports the fallback and continues on the CPU. Automated runs fail on a GPU error so timings cannot silently include CPU work.
 
-**Playback speed** controls the requested number of steps per second from ⅛× to 16×. At 1× the target is 60. Compare STEPS/S with FPS to see whether physics keeps up. **Integration step** changes how much simulated time each future step advances, from 1/8192 to 1/64. For repeatable comparisons leave this fixed and use playback speed to slow down or speed up. Captures store the current step size without a history of slider adjustments.
+**Playback speed** controls the requested number of steps per second from ⅛× to 16×. At 1× the target is 60. The panel shows achieved steps/s alongside the goal. **Integration step** changes how much simulated time each future step advances, from 1/8192 to 1/64. For repeatable comparisons leave this fixed and use playback speed to slow down or speed up. Captures store the current step size without a history of slider adjustments.
 
 Color, apparent particle size and exposure affect only rendering. The camera remains live while paused. Interpolation smooths the live display between physics updates.
+
+### Cosmic Web
+
+Use the [web controls](docs/web-controls.png) to choose 262,144, 1,000,000 (default) or 2,097,152 particles. Choose a new seed with the shuffle button. Increasing **Initial contrast** makes structures form sooner. Changing seed, count or initial contrast restarts the run. The GPU solves gravity on a 128³ mesh for 512 equal steps in log scale factor, from a = 0.025 to 1. The clock reports scale factor a and redshift z = 1/a − 1.
+
+- Drag **Expansion** and release to seek and pause. Earlier steps are reconstructed from the original seed and can take several seconds. Press Space to resume or replay at the end. **R** rewinds without moving the camera.
+- Use **Slice center** to move along the current viewing direction. **Slice thickness** controls how much of the box contributes to the projected density. **Exposure** changes brightness. Blue traces diffuse material and gold highlights dense knots. The orthographic view repeats periodically beyond the box boundaries.
+- Left drag rotates the 3D view about the slice center. Right or middle drag pans. The wheel zooms around the pointer. The camera works while paused and after step 512.
+- Playback ranges from ⅛× to 4×. At 1× the solver takes at most one step per frame to avoid prolonged stutter after missed refreshes. The actual rate depends on display refresh, GPU and viewport size.
+
+This is an illustrative matter-only universe. The bright knots are concentrations of collisionless matter. Gas, star formation and dark energy are outside the model. See [physics, performance measurements and reproduction steps](docs/cosmic-web.md).
 
 ## Reproduce a view
 
@@ -64,13 +84,14 @@ dotnet run -c Release --project src -- --seed 42 --n 16384 --size 1280x800 --hud
 dotnet run -c Release --project src -- --n 4096 --camera orbit-test.json --capture-steps 0,64,128,192,256 --out captures/orbit
 dotnet run -c Release --project src -- --preset cold --n 4096 --camera fit-cold.json --capture-steps 2048,2304 --out captures/cold
 dotnet run -c Release --project src -- --preset rotating --seed 42 --n 16384 --particle-size 1 --capture-steps 880 --out captures/spin
+dotnet run -c Release --project src -- --mode web --n 2097152 --seed 42 --contrast 0.115 --slice 0.5 --depth 0.2 --capture-steps 0,256,512 --out captures/web
 ```
 
-Capture runs render off-screen through the same GPU pipelines, then exit. A graphics device and SDL video driver are required. The optional `--hud` adds labels. Files use the names `step-000000.png` and `step-000000.json`, with the requested step number. Reusing an output directory replaces matching files. The JSON includes the model, camera, backend, dimensions, exposure, color index (0 ice, 1 speed, 2 radial), momentum and energy diagnostics.
+Capture runs render off-screen through the same GPU pipelines, then exit. A graphics device and SDL video driver are required. The optional `--hud` adds labels. Files use the names `step-000000.png` and `step-000000.json`, with the requested step number. Reusing an output directory replaces matching files. The JSON includes the model, camera, backend, dimensions and exposure. Cloud captures include color, momentum and energy diagnostics. Web captures include contrast, mesh size, depth, scale factor and redshift.
 
 [The example camera file](orbit-test.json) uses viewport fractions measured from the top left. Actions run in step order, including between captured steps. Orbit and pan use drag deltas. Dolly takes an amount in wheel ticks. Focus picks the nearest projected particle within a small radius. Home fits the cloud. Use numerical tolerances for image regression. Two D3D12 replays with 2 and 14 workers produced identical simulation diagnostics and a maximum difference of one intensity level per 8-bit channel.
 
-## Physics and performance
+## Isolated cloud physics and performance
 
 | Preset | Initial motion | Default step | Default opening angle |
 |---|---|---:|---:|
@@ -92,7 +113,7 @@ GPU gravity uses the same double-precision CPU tree and leapfrog integration. At
 
 A single-precision compute shader groups nearby targets. The Direct3D 12 wave shader opens a node if any active target needs it opened. The portable shader uses the nearest point of a box enclosing up to 16 targets. Both rules can open additional cells, so CPU and GPU trajectories can diverge even with identical θ. A separate logical device on the same SDL backend keeps compute submissions independent of vsynced drawing. Profiles and accuracy reports identify the active traversal as `wave` or `bounds`.
 
-## Measure performance and accuracy
+## Measure cloud performance and accuracy
 
 ```sh
 dotnet run -c Release --project src -- --compute gpu --n 65536 --benchmark 100

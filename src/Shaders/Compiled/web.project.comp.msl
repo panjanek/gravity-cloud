@@ -1,0 +1,133 @@
+#pragma clang diagnostic ignored "-Wunused-variable"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+#include <metal_atomic>
+
+using namespace metal;
+
+struct type_RWStructuredBuffer_v4float
+{
+    float4 _m0[1];
+};
+
+struct type_RWStructuredBuffer_uint
+{
+    uint _m0[1];
+};
+
+struct type_Uniforms
+{
+    uint count;
+    uint axis;
+    float dt;
+    float decay;
+    float4 center;
+    float4 right;
+    float4 down;
+    float4 normal;
+    float4 extent;
+    uint width;
+    uint height;
+    float gain;
+    float reserved;
+};
+
+kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWStructuredBuffer_v4float& particles [[buffer(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    do
+    {
+        if (gl_GlobalInvocationID.x >= Uniforms.count)
+        {
+            break;
+        }
+        float4 _67 = particles._m0[gl_GlobalInvocationID.x];
+        float3 _73 = (_67.xyz * float3(0.0078125)) - Uniforms.center.xyz;
+        int3 _80 = int3(ceil((-Uniforms.extent.xyz) - _73));
+        int3 _83 = int3(floor(Uniforms.extent.xyz - _73));
+        int _84 = _80.z;
+        for (int _86 = _84; _86 <= _83.z; _86++)
+        {
+            int _93 = _80.y;
+            for (int _95 = _93; _95 <= _83.y; _95++)
+            {
+                int _102 = _80.x;
+                for (int _104 = _102; _104 <= _83.x; _104++)
+                {
+                    float3 _115 = _73 + float3(float(_104), float(_95), float(_86));
+                    float _120 = abs(dot(_115, Uniforms.normal.xyz));
+                    if (_120 >= Uniforms.center.w)
+                    {
+                        continue;
+                    }
+                    float2 _144 = (float2(dot(_115, Uniforms.right.xyz), dot(_115, Uniforms.down.xyz)) + (float2(float(Uniforms.width), float(Uniforms.height)) * 0.5)) - float2(0.5);
+                    int2 _146 = int2(floor(_144));
+                    float2 _147 = fract(_144);
+                    float _150 = 1.0 - smoothstep(0.699999988079071044921875 * Uniforms.center.w, Uniforms.center.w, _120);
+                    uint2 _151 = uint2(_146);
+                    uint _152 = _151.x;
+                    bool _158;
+                    if (_152 < Uniforms.width)
+                    {
+                        _158 = _151.y < Uniforms.height;
+                    }
+                    else
+                    {
+                        _158 = false;
+                    }
+                    if (_158)
+                    {
+                        float2 _161 = float2(1.0) - _147;
+                        uint _173 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_152 + (Uniforms.width * _151.y)], uint(rint(((1024.0 * _161.x) * _161.y) * _150)), memory_order_relaxed);
+                    }
+                    uint2 _175 = uint2(_146 + int2(1, 0));
+                    uint _176 = _175.x;
+                    bool _182;
+                    if (_176 < Uniforms.width)
+                    {
+                        _182 = _175.y < Uniforms.height;
+                    }
+                    else
+                    {
+                        _182 = false;
+                    }
+                    if (_182)
+                    {
+                        uint _197 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_176 + (Uniforms.width * _175.y)], uint(rint(((1024.0 * _147.x) * (float2(1.0) - _147).y) * _150)), memory_order_relaxed);
+                    }
+                    uint2 _199 = uint2(_146 + int2(0, 1));
+                    uint _200 = _199.x;
+                    bool _206;
+                    if (_200 < Uniforms.width)
+                    {
+                        _206 = _199.y < Uniforms.height;
+                    }
+                    else
+                    {
+                        _206 = false;
+                    }
+                    if (_206)
+                    {
+                        uint _221 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_200 + (Uniforms.width * _199.y)], uint(rint(((1024.0 * (float2(1.0) - _147).x) * _147.y) * _150)), memory_order_relaxed);
+                    }
+                    uint2 _223 = uint2(_146 + int2(1));
+                    uint _224 = _223.x;
+                    bool _230;
+                    if (_224 < Uniforms.width)
+                    {
+                        _230 = _223.y < Uniforms.height;
+                    }
+                    else
+                    {
+                        _230 = false;
+                    }
+                    if (_230)
+                    {
+                        uint _244 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_224 + (Uniforms.width * _223.y)], uint(rint(((1024.0 * _147.x) * _147.y) * _150)), memory_order_relaxed);
+                    }
+                }
+            }
+        }
+        break;
+    } while(false);
+}

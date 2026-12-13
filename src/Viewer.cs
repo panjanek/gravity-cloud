@@ -10,10 +10,22 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
 {
     readonly Stopwatch clock = Stopwatch.StartNew();
     Model model = options.Model;
-    Snapshot state = new(options.Model.N);
-    Snapshot previous = new(options.Model.N);
-    Playback playback = null!;
-    readonly LiveProfile? profile = options.ProfileSteps == 0 ? null : new(options.ProfileSteps);
+    Snapshot state = new(0);
+    Snapshot previous = new(0);
+    Playback? playback;
+    WebMesh? web;
+    WebSettings webSettings = options.Web ?? new(1_000_000, options.Model.Seed);
+    readonly WebPlayback webClock = new() { Paused = options.Paused };
+    readonly WebProfile? webProfile = options.Web != null && options.ProfileSteps > 0 ? new() : null;
+    bool useGpu = options.UseGpu, cloudPaused = options.Paused;
+    double warmTheta = options.ThetaOverride ?? Options.DefaultTheta("warm", options.Fast);
+    float cloudSpeed = 1, depth = options.Depth;
+    int action;
+    float Speed => web != null ? webClock.Speed : playback!.Speed;
+    bool Paused => web != null ? webClock.Paused : playback!.Paused;
+    int CurrentStep => web?.Step ?? state.Stats.Step;
+    bool Profiling => options.ProfileSteps != 0;
+    readonly LiveProfile? profile = options.ProfileSteps == 0 || options.Web != null ? null : new(options.ProfileSteps);
     ConfigWindow panel = null!;
     Camera camera = new();
     int color = options.Color;
@@ -29,45 +41,59 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     {
         using var config = new ConfigWindow(window, options.Hud, Change);
         panel = config;
-        playback = new(model, state, options.Paused, options.Output, SelectDevice(options.UseGpu), profile);
         try
         {
             if (options.Fullscreen) ToggleFullscreen();
+            if (options.Web != null) StartWeb(webSettings);
+            else StartCloud(model);
+            if (web != null)
+            {
+                // Show the initial state and warm the swapchain before timing evolution.
+                RefreshPanel(clock.Elapsed.TotalSeconds);
+                renderer.DrawWeb(web, 0, camera, depth, exposure);
+                renderer.WaitIdle();
+                ResetRates();
+                webProfile?.Start();
+            }
             while (running)
             {
                 SDL_Event e;
                 while (SDL_PollEvent(&e)) Handle(e);
                 if (!running) break;
-                playback.Read(ref state, ref previous);
-                if (playback.Tree is { FallbackReason: { } reason } tree)
+
+                if (playback != null)
                 {
-                    tree.FallbackReason = null;
-                    GpuUnavailable(reason);
+                    playback.Read(ref state, ref previous);
+                    if (playback.Tree is { FallbackReason: { } reason } tree)
+                    {
+                        tree.FallbackReason = null;
+                        GpuUnavailable(reason);
+                    }
                 }
                 double now = clock.Elapsed.TotalSeconds;
                 if (now - since >= 0.75)
                 {
                     fps = (int)Math.Round(frames/(now - since));
-                    rate = Math.Max(0, (int)Math.Round((state.Stats.Step - lastStep)/(now - since)));
+                    rate = Math.Max(0, (int)Math.Round((CurrentStep - lastStep)/(now - since)));
                     since = now;
-                    lastStep = state.Stats.Step;
+                    lastStep = CurrentStep;
                     frames = 0;
                 }
-                panel.Refresh(new(model, state.Stats, playback.Paused, fullscreen, playback.Tree?.Accelerator != null, playback.Speed, color,
-                    particleSize, exposure, fps, rate, now < messageUntil ? message : ""), now);
+                RefreshPanel(now);
                 if (save)
                 {
-                    string name = $"cloud-{DateTime.Now:yyyyMMdd-HHmmss-fff}";
-                    Program.Save(renderer, options.Output, name, model,
-                        state, camera, color, exposure, particleSize);
+                    string name = $"{(web == null ? "cloud" : "web")}-{DateTime.Now:yyyyMMdd-HHmmss-fff}";
+                    if (web != null) Program.SaveWeb(renderer, options.Output, name, web, camera, depth, exposure);
+                    else Program.Save(renderer, options.Output, name, model, state, camera, color, exposure, particleSize);
                     if (savePanel && panel.Visible)
                         panel.SaveImage(Path.Combine(options.Output, name + "-controls.png"));
                     save = savePanel = false;
                     Notify("PNG and JSON saved");
                 }
+                else if (web != null) DrawWeb(web, now);
                 else
                 {
-                    var size = renderer.Draw(state, camera, color, exposure, particleSize, previous: playback.Paused ? null : previous);
+                    var size = renderer.Draw(state, camera, color, exposure, particleSize, previous: Paused ? null : previous);
                     if (profile != null)
                     {
                         if (size.Width > 0) profile.Frame(size);
@@ -77,16 +103,52 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 ++frames;
             }
         }
-        finally { playback.Dispose(); }
+        finally
+        {
+            playback?.Dispose();
+            web?.Dispose();
+        }
         if (profile != null && state.Stats.Step == profile.Target)
-            profile.Save(options, renderer.Backend, playback.Tree?.Accelerator);
+        {
+            profile.Save(options, renderer.Backend, playback?.Tree?.Accelerator);
+            if (panel.Visible) panel.SaveImage(Path.Combine(options.Output, "controls.png"));
+        }
+    }
+
+    void RefreshPanel(double now) =>
+        panel.Refresh(new(model, state.Stats, Paused, fullscreen, playback?.Tree?.Accelerator != null, Speed, color,
+            particleSize, exposure, fps, rate, now < messageUntil ? message : "",
+            web?.Settings, web?.Step ?? 0, camera.Slice, depth, webClock.Target), now);
+
+    void DrawWeb(WebMesh mesh, double now)
+    {
+        int end = webProfile == null ? WebSettings.Steps : options.ProfileSteps;
+        int steps = webClock.Next(mesh.Step, now, end);
+        while (action < options.Actions.Length && options.Actions[action].Step <= mesh.Step + steps)
+            camera.Apply(options.Actions[action++], options.Width / (float)options.Height, []);
+        var size = renderer.DrawWeb(mesh, steps, camera, depth, exposure);
+        if (size.Width == 0) { webClock.ResetTime(); return; }
+        webProfile?.Frame(mesh.Step);
+        if (mesh.Step != end) return;
+        if (!webClock.Paused || webClock.Target != null)
+        {
+            webClock.Play(true);
+            panel.Invalidate();
+        }
+        if (webProfile != null)
+        {
+            webProfile.Save(options, renderer, size);
+            RefreshPanel(clock.Elapsed.TotalSeconds);
+            if (panel.Visible) panel.SaveImage(Path.Combine(options.Output, "controls.png"));
+            running = false;
+        }
     }
 
     GpuWalk? SelectDevice(bool useGpu)
     {
         if (!useGpu) return null;
         try { return renderer.Compute; }
-        catch (InvalidOperationException e) when (profile == null)
+        catch (InvalidOperationException e) when (!Profiling)
         {
             GpuUnavailable(e.Message);
             return null;
@@ -177,8 +239,8 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 break;
             case Key.SDLK_SPACE: Change(Control.Pause); break;
             case Key.SDLK_PERIOD: Change(Control.Step); break;
-            case Key.SDLK_LEFTBRACKET: Change(Control.Speed, Math.Max(0.125f, playback.Speed/2)); break;
-            case Key.SDLK_RIGHTBRACKET: Change(Control.Speed, Math.Min(16, playback.Speed*2)); break;
+            case Key.SDLK_LEFTBRACKET: Change(Control.Speed, Math.Max(0.125f, Speed/2)); break;
+            case Key.SDLK_RIGHTBRACKET: Change(Control.Speed, Math.Min(16, Speed*2)); break;
             case Key.SDLK_F: ToggleFullscreen(); break;
             case Key.SDLK_KP_7:
             case Key.SDLK_HOME: Change(Control.Fit); break;
@@ -190,7 +252,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 savePanel = (key.mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0;
                 Change(Control.Capture);
                 break;
-            case Key.SDLK_C: Change(Control.Color, (color + 1) % 3); break;
+            case Key.SDLK_C when web == null: Change(Control.Color, (color + 1) % 3); break;
             case Key.SDLK_MINUS:
             case Key.SDLK_EQUALS:
                 Change(Control.Exposure, Math.Clamp(exposure * (key.key == Key.SDLK_MINUS ? 0.8f : 1.25f), 0.01f, 64));
@@ -198,9 +260,9 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             case Key.SDLK_1: Change(Control.Preset, 0); break;
             case Key.SDLK_2: Change(Control.Preset, 1); break;
             case Key.SDLK_3: Change(Control.Preset, 2); break;
+            case Key.SDLK_4: Change(Control.Mode, 1); break;
             case Key.SDLK_R:
-                if ((key.mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0) Change(Control.NewSeed);
-                else Restart(model);
+                Change((key.mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0 ? Control.NewSeed : Control.Restart);
                 break;
         }
     }
@@ -208,58 +270,164 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     void Change(Control control, double value = 0)
     {
         panel.Invalidate();
-        if (profile != null)
+        if (Profiling)
         {
             Notify("Profiling at 1×. Settings are locked.");
             return;
         }
         switch (control)
         {
-            case Control.Compute:
-                if (playback.Tree is { } tree) tree.Accelerator = SelectDevice(value == 1);
-                break;
-            case Control.Pause: playback.Paused = !playback.Paused; break;
-            case Control.Step: playback.SingleStep(); break;
-            case Control.Speed: playback.Speed = (float)value; break;
-            case Control.Dt:
-                model = model with { Dt = value };
-                playback.StepSize = value;
-                break;
+            case Control.Mode:
+                if ((value == 1) != (web != null))
+                {
+                    if (value == 1) StartWeb(webSettings);
+                    else StartCloud(model);
+                }
+                return;
+            case Control.Preset:
+                string preset = value switch { 0 => "warm", 1 => "cold", _ => "rotating" };
+                StartCloud(model with { Preset = preset, Dt = options.StepOverride ?? Options.DefaultStep(preset),
+                    Theta = preset == "cold" ? options.ThetaOverride ?? Options.DefaultTheta(preset) : warmTheta });
+                return;
             case Control.Fit:
                 int w, h;
                 SDL_GetWindowSize(window, &w, &h);
                 camera.Apply(new(0, "home"), Math.Max(1, w)/(float)Math.Max(1, h), state.Bodies);
+                return;
+            case Control.Fullscreen: ToggleFullscreen(); return;
+            case Control.Capture: save = true; return;
+            case Control.Exposure: exposure = (float)value; return;
+        }
+        if (web != null) ChangeWeb(web, control, value);
+        else ChangeCloud(playback!, control, value);
+    }
+
+    void ChangeCloud(Playback cloud, Control control, double value)
+    {
+        switch (control)
+        {
+            case Control.Compute:
+                if (cloud.Tree is { } tree) tree.Accelerator = SelectDevice(value == 1);
                 break;
-            case Control.Fullscreen: ToggleFullscreen(); break;
-            case Control.Capture: save = true; break;
+            case Control.Pause: cloud.Paused = !cloud.Paused; break;
+            case Control.Step: cloud.SingleStep(); break;
+            case Control.Speed: cloud.Speed = (float)value; break;
+            case Control.Dt:
+                model = model with { Dt = value };
+                cloud.StepSize = value;
+                break;
+            case Control.Quality:
+            case Control.Theta:
+                if (cloud.Tree is not { } gravity) break;
+                double theta = control == Control.Theta ? value : value switch { 0 => 0.3, 1 => 0.5, _ => 0.8 };
+                gravity.Theta = theta;
+                model = model with { Theta = theta };
+                if (model.Preset != "cold") warmTheta = theta;
+                break;
             case Control.Color: color = (int)value; break;
-            case Control.Exposure: exposure = (float)value; break;
             case Control.Size: particleSize = (float)value; break;
-            case Control.Preset:
-                string preset = value switch { 0 => "warm", 1 => "cold", _ => "rotating" };
-                Restart(model with { Preset = preset, Dt = options.StepOverride ?? Options.DefaultStep(preset),
-                    Theta = options.ThetaOverride ?? Options.DefaultTheta(preset) });
-                break;
             case Control.Count:
-                if (model.N != (int)value) Restart(model with { N = (int)value });
+                if (model.N != (int)value) StartCloud(model with { N = (int)value });
                 break;
-            case Control.NewSeed: Restart(model with { Seed = Random.Shared.Next() }); break;
+            case Control.Restart: StartCloud(model); break;
+            case Control.NewSeed: StartCloud(model with { Seed = Random.Shared.Next() }); break;
         }
     }
 
-    void Restart(Model settings)
+    void ChangeWeb(WebMesh mesh, Control control, double value)
     {
-        bool paused = playback.Paused;
-        float speed = playback.Speed;
+        switch (control)
+        {
+            case Control.Pause:
+                if (mesh.Step == WebSettings.Steps)
+                {
+                    mesh.Rewind();
+                    ResetRates();
+                    webClock.Play(false);
+                }
+                else webClock.Play(!webClock.Paused);
+                break;
+            case Control.Step:
+                webClock.Seek(Math.Min(mesh.Step + 1, WebSettings.Steps));
+                break;
+            case Control.Progress:
+                if (value < mesh.Step) { mesh.Rewind(); ResetRates(); }
+                webClock.Seek((int)value);
+                break;
+            case Control.Speed: webClock.Speed = Math.Min((float)value, 4); break;
+            case Control.Slice: camera.SetSlice((float)value); break;
+            case Control.Depth: depth = (float)value; break;
+            case Control.Count:
+                if (webSettings.Count != (int)value) StartWeb(webSettings with { Count = (int)value });
+                break;
+            case Control.Contrast:
+                if (webSettings.Contrast != value) StartWeb(webSettings with { Contrast = value });
+                break;
+            case Control.NewSeed: StartWeb(webSettings with { Seed = Random.Shared.Next() }); break;
+            case Control.Restart:
+                webClock.Play(webClock.Paused && mesh.Step != WebSettings.Steps);
+                mesh.Rewind();
+                ResetRates();
+                break;
+        }
+    }
+
+    void StopCloud()
+    {
+        if (playback == null) return;
         playback.Dispose();
-        var gpu = playback.Tree?.Accelerator;
+        useGpu = playback.Tree?.Accelerator != null;
+        cloudPaused = playback.Paused;
+        cloudSpeed = playback.Speed;
+        playback = null;
+    }
+
+    void StartCloud(Model settings)
+    {
+        if (web != null)
+        {
+            if (web.Step == WebSettings.Steps) webClock.Play(false);
+            web.Dispose();
+            web = null;
+            panel.ModeChanged();
+        }
+        StopCloud();
         model = settings;
         camera = new();
         state = new(model.N);
         previous = new(model.N);
-        playback = new(model, state, paused, options.Output, gpu, profile, speed);
+        playback = new(model, state, cloudPaused, options.Output, SelectDevice(useGpu), profile, cloudSpeed);
+        ResetRates();
+    }
+
+    void StartWeb(WebSettings settings)
+    {
+        WebMesh next;
+        try { next = renderer.CreateWeb(settings); }
+        catch (InvalidOperationException e) when (playback != null || web != null)
+        {
+            Console.Error.WriteLine(e);
+            Notify("Unable to start GPU particle mesh.");
+            return;
+        }
+        if (web == null)
+        {
+            StopCloud();
+            panel.ModeChanged();
+            camera = Camera.Web(options.Slice);
+            state = previous = new(0);
+        }
+        webClock.Play(webClock.Paused && web?.Step != WebSettings.Steps);
+        web?.Dispose();
+        web = next;
+        webSettings = settings;
+        ResetRates();
+    }
+
+    void ResetRates()
+    {
         since = clock.Elapsed.TotalSeconds;
-        rate = frames = lastStep = 0;
-        Notify("Restarted");
+        rate = frames = lastStep = fps = 0;
+        dragging = 0;
     }
 }

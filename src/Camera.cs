@@ -15,6 +15,31 @@ sealed class Camera
     public Vector3 Up => Vector3.Transform(Vector3.UnitY, Rotation);
     public Vector3 Forward => Vector3.Transform(-Vector3.UnitZ, Rotation);
     public Vector3 Eye => Pivot - Forward * Distance;
+    public bool Orthographic { get; private init; }
+    public float ViewHeight => Distance / Focal;
+    public float Slice { get; private set; } = 0.5f;
+
+    public static Camera Web(float slice = 0.5f)
+    {
+        var camera = new Camera { Orthographic = true };
+        camera.ResetSlice();
+        camera.SetSlice(slice);
+        return camera;
+    }
+
+    void ResetSlice()
+    {
+        Rotation = Quaternion.CreateFromYawPitchRoll(0.39f, -0.26f, 0);
+        Pivot = new Vector3(0.5f);
+        Slice = 0.5f;
+        Distance = ReferenceDistance = 0.74f * Focal;
+    }
+
+    public void SetSlice(float value)
+    {
+        Pivot += Forward * (value - Slice);
+        Slice = value;
+    }
 
     // Mouse positions are fractions of the viewport, shared by live input and replay.
     public void Apply(CameraAction input, float aspect, Body[] bodies)
@@ -33,13 +58,18 @@ sealed class Camera
                 break;
             case "dolly":
                 float distance = Math.Clamp(Distance * MathF.Pow(0.86f, input.Amount), 0.012f, 100000);
+                if (Orthographic) distance = Math.Clamp(distance, 0.05f * Focal,
+                    Math.Max(0.74f, 1.65f / Math.Max(1, aspect)) * Focal);
                 Pivot += (Right * ((x - 0.5f) * aspect) + Up * (0.5f - y)) * ((Distance - distance) / Focal);
                 Distance = distance;
                 break;
             case "focus":
-                Pick(x, y, aspect, bodies);
+                if (Orthographic)
+                    Pivot += (Right * ((x - 0.5f) * aspect) + Up * (0.5f - y)) * ViewHeight;
+                else Pick(x, y, aspect, bodies);
                 break;
             case "home":
+                if (Orthographic) { ResetSlice(); break; }
                 Rotation = Quaternion.Identity;
                 Pivot = Vector3.Zero;
                 float[] radii = Array.ConvertAll(bodies, body => body.Point.Length());

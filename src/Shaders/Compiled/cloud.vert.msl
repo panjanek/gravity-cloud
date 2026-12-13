@@ -88,4 +88,3 @@ vertex main0_out main0(constant type_Camera& Camera [[buffer(0)]], const device 
     out.out_var_TEXCOORD1 = (_170 * (0.36000001430511474609375 + (1.89999997615814208984375 * _117))) * powr(_122, 1.7999999523162841796875);
     return out;
 }
-

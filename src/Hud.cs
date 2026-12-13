@@ -7,6 +7,21 @@ static class Caption
 {
     internal static string Family => OperatingSystem.IsWindows() ? "Segoe UI" : OperatingSystem.IsMacOS() ? "Helvetica Neue" : "DejaVu Sans";
 
+    public static void Web(SKCanvas c, int width, int height, WebMesh web)
+    {
+        c.Scale(Math.Min(width / 630f, Math.Clamp(height / 840f, 0.9f, 2)));
+        using var paint = new SKPaint { IsAntialias = true, Color = new SKColor(5, 13, 30, 210) };
+        using var face = SKTypeface.FromFamilyName(Family, SKFontStyle.Bold);
+        using var font = new SKFont(face, 16);
+        c.DrawRoundRect(20, 20, 480, 64, 10, 10, paint);
+        paint.Color = SKColors.White;
+        c.DrawText($"Cosmic Web    ·    {web.Settings.Count:N0} particles    ·    Seed {web.Settings.Seed}",
+            34, 46, SKTextAlign.Left, font, paint);
+        paint.Color = new(95, 231, 210);
+        c.DrawText($"Step {web.Step} / {WebSettings.Steps}     a = {WebSettings.Scale(web.Step):0.000}     z = {WebSettings.Redshift(web.Step):0.00}",
+            34, 69, SKTextAlign.Left, font, paint);
+    }
+
     public static void Paint(SKCanvas c, int width, int height, Model model, Diagnostics stats, int color)
     {
         float scale = Math.Min(width / 630f, Math.Clamp(height / 840f, 0.9f, 2));

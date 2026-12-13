@@ -6,7 +6,7 @@ namespace GravityCloud;
 sealed record Options(Model Model, int Width, int Height, string Backend, bool Hud, bool Paused,
     int Color, float Exposure, int[] Steps, CameraAction[] Actions, string Output, int Benchmark,
     double? ThetaOverride, double? StepOverride, float ParticleSize, bool Fullscreen,
-    bool UseGpu, int ProfileSteps, int[] CompareSteps)
+    bool UseGpu, int ProfileSteps, int[] CompareSteps, WebSettings? Web, float Slice, float Depth, bool Fast)
 {
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -17,6 +17,9 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
 
     public const string Usage = """
         Gravity Cloud
+          --mode cloud|web    Isolated cloud (default) or GPU Cosmic Web
+          --mode web --n 1000000|2097152|262144 --contrast 0.115 --slice 0.5 --depth 0.2
+          --fast    Use theta 0.8 for Warm and Spin, 0.3 for At rest
           --n 16384 --seed 42 --preset warm|cold|rotating --solver tree|direct
           --compute cpu|gpu    Barnes-Hut force calculation (default cpu)
           --theta 0.5 --epsilon 0.02 --dt 0.001953125 --workers 12
@@ -25,7 +28,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
           --paused --fullscreen --no-config    H toggles the controls window
           --hud    Add a caption to automated captures
           --capture-steps 0,64,128 --camera orbit-test.json --out captures
-          --benchmark 30     Time simulation steps without rendering
+          --benchmark 30     Time cloud physics or web physics plus offscreen projection
           --profile-steps 1280    Run the live viewer at 1x, save timings and exit
           --compare-steps 0,512,768,1280    Compare CPU and GPU trajectories and forces
         Press F1 for controls in the live window.
@@ -33,7 +36,12 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
 
     public static Options Parse(string[] args)
     {
-        int n = 16384, seed = 42, w = 1280, h = 800, benchmark = 0, color = 1;
+        int? count = null;
+        int seed = 42, w = 1280, h = 800, benchmark = 0, color = 1;
+        string mode = "cloud";
+        bool fast = false;
+        double contrast = WebSettings.DefaultContrast;
+        float slice = 0.5f, depth = 0.2f;
         int workers = Math.Max(Environment.ProcessorCount - 2, 1);
         string backend = "auto", preset = "warm", solver = "tree", output = "captures";
         int[] steps = [], compare = [];
@@ -51,7 +59,12 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
             string Next() => ++i < args.Length ? args[i] : throw new ArgumentException($"Missing value for {key}");
             switch (key)
             {
-                case "--n": n = int.Parse(Next()); break;
+                case "--mode": mode = Next(); break;
+                case "--n": count = int.Parse(Next()); break;
+                case "--fast": fast = true; break;
+                case "--contrast": contrast = double.Parse(Next()); break;
+                case "--slice": slice = float.Parse(Next()); break;
+                case "--depth": depth = float.Parse(Next()); break;
                 case "--seed": seed = int.Parse(Next()); break;
                 case "--preset": preset = Next(); break;
                 case "--solver": solver = Next(); break;
@@ -88,8 +101,23 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 default: throw new ArgumentException($"Unrecognized option {key}");
             }
         }
+        WebSettings? web = null;
+        if (mode == "web")
+        {
+            web = new(count ?? 1_000_000, seed, contrast);
+            if (!WebSettings.Counts.Contains(web.Count) || !(contrast is >= 0.025 and <= 0.2)
+                || !(slice is >= 0 and <= 1) || !(depth is >= 0.02f and <= 1))
+                throw new ArgumentException("Web requires 262144, 1000000 or 2097152 particles, contrast 0.025–0.2, slice 0–1 and depth 0.02–1.");
+            if (compare.Length > 0 || benchmark > WebSettings.Steps || profile > WebSettings.Steps || steps.Any(i => i > WebSettings.Steps)
+                || solver != "tree" || (args.Contains("--compute") && compute != "gpu") || theta != null || fast || dt != null)
+                throw new ArgumentException("Web uses GPU mesh gravity and fixed expansion steps. Use --capture-steps or --profile-steps up to 512.");
+        }
+        else if (mode != "cloud") throw new ArgumentException("Choose --mode cloud or --mode web.");
+        if (fast && (theta != null || solver != "tree")) throw new ArgumentException("Use --fast with tree gravity and no --theta override.");
+        // Keep a separate small cloud ready when the initial mode is web.
+        int n = web == null ? count ?? 16384 : 16384;
         double step = dt ?? DefaultStep(preset);
-        double opening = theta ?? DefaultTheta(preset);
+        double opening = theta ?? DefaultTheta(preset, fast);
         if (compute is not ("cpu" or "gpu") || (solver == "direct" && (compute == "gpu" || compare.Length > 0)))
             throw new ArgumentException("Use --compute cpu or gpu. GPU compute requires --solver tree.");
         if (profile < 0 || compare.Any(i => i < 0) || (profile > 0 && paused)
@@ -102,14 +130,14 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
             || preset is not ("warm" or "cold" or "rotating") || solver is not ("direct" or "tree")
             || backend is not ("auto" or "vulkan" or "direct3d12" or "metal"))
             throw new ArgumentException("Out-of-range or unknown option value. See --help.");
-        if (actions.Length > 0 && (steps.Length == 0 || actions.Any(a => a.Step < 0)))
-            throw new ArgumentException("Use --capture-steps and nonnegative camera step numbers for replay.");
+        if (actions.Length > 0 && ((steps.Length == 0 && (web == null || profile == 0)) || actions.Any(a => a.Step < 0)))
+            throw new ArgumentException("Use --capture-steps or web profiling and nonnegative camera step numbers for replay.");
         return new(new(n, seed, preset, solver, opening, epsilon, step, workers),
             w, h, backend, hud ?? steps.Length == 0, paused, color, exposure,
             steps, actions.OrderBy(a => a.Step).ToArray(), output, benchmark, theta, dt, particleSize, fullscreen,
-            compute == "gpu", profile, compare);
+            compute == "gpu", profile, compare, web, slice, depth, fast);
     }
 
     public static double DefaultStep(string preset) => preset == "cold" ? 1.0/2048 : 1.0/512;
-    public static double DefaultTheta(string preset) => preset == "cold" ? 0.3 : 0.5;
+    public static double DefaultTheta(string preset, bool fast = false) => preset == "cold" ? 0.3 : fast ? 0.8 : 0.5;
 }

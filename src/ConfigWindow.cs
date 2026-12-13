@@ -9,11 +9,13 @@ namespace GravityCloud;
 enum Control
 {
     None, Help, Pause, Step, Fit, Fullscreen, Capture, NewSeed, Preset, Count, CountOption,
-    Speed, Dt, Color, Size, Exposure, Compute
+    Speed, Dt, Color, Size, Exposure, Compute, Mode, Quality, Theta,
+    Restart, Contrast, Progress, Slice, Depth
 }
 
 record PanelState(Model Model, Diagnostics Stats, bool Paused, bool Fullscreen, bool UseGpu, float Speed,
-    int Color, float Size, float Exposure, int Fps, int StepsPerSecond, string Message);
+    int Color, float Size, float Exposure, int Fps, int StepsPerSecond, string Message,
+    WebSettings? Web, int WebStep, float Slice, float Depth, int? Seeking);
 
 unsafe sealed partial class ConfigWindow : IDisposable
 {
@@ -23,11 +25,14 @@ unsafe sealed partial class ConfigWindow : IDisposable
     readonly Action<Control, double> change;
     readonly record struct Target(Control Id, SKRect Box, int Value = 0)
     {
-        public bool IsSlider => Id is Control.Speed or Control.Dt or Control.Size or Control.Exposure;
+        public bool IsSlider => Id is Control.Speed or Control.Dt or Control.Size or Control.Exposure
+            or Control.Theta or Control.Contrast or Control.Progress or Control.Slice or Control.Depth;
+        public bool OnRelease => Id is Control.Contrast or Control.Progress;
     }
 
     readonly List<Target> targets = [];
     Target hover, pressed, focus;
+    double? preview;
     bool help, menu, dirty = true;
     int selected;
     int[] counts = [];
@@ -87,6 +92,15 @@ unsafe sealed partial class ConfigWindow : IDisposable
     }
 
     public void Invalidate() => dirty = true;
+
+    public void ModeChanged()
+    {
+        targets.Clear();
+        menu = false;
+        preview = null;
+        pressed = hover = focus = default;
+        dirty = true;
+    }
 
     public void Refresh(PanelState state, double now)
     {
@@ -168,7 +182,13 @@ unsafe sealed partial class ConfigWindow : IDisposable
         if (pressed.IsSlider)
         {
             float t = Math.Clamp((x - pressed.Box.Left) / pressed.Box.Width, 0, 1);
-            change(pressed.Id, sliders[pressed.Id].FromPosition(t));
+            double value = sliders[pressed.Id].FromPosition(t);
+            if (pressed.OnRelease && type != SDL_EVENT_MOUSE_BUTTON_UP) preview = value;
+            else
+            {
+                preview = null;
+                change(pressed.Id, value);
+            }
             dirty = true;
         }
         if (type == SDL_EVENT_MOUSE_BUTTON_UP)

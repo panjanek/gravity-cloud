@@ -25,6 +25,8 @@ unsafe sealed class Renderer : IDisposable
     GpuWalk? walk;
     // Created on the main thread. The physics worker is joined before disposing this device.
     public GpuWalk Compute => walk ??= new GpuWalk(Backend);
+    public WebMesh CreateWeb(WebSettings settings) => new(gpu, format, settings);
+    public void WaitIdle() => Check(SDL_WaitForGPUIdle(gpu));
     public string Backend { get; }
 
     const SDL_GPUTextureFormat Hdr = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
@@ -147,7 +149,8 @@ unsafe sealed class Renderer : IDisposable
         (width, height) = (w, h);
         pitch = (width + 63) & ~63u;
         hdr = Texture(Hdr, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
-        output = Texture(Rgba, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
+        output = Texture(Rgba, SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET |
+            SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
     }
 
     void Upload(SDL_GPUCommandBuffer* cmd, Snapshot state, Snapshot? previous)
@@ -182,11 +185,10 @@ unsafe sealed class Renderer : IDisposable
         return Need(SDL_BeginGPURenderPass(cmd, &info, 1, null));
     }
 
-    public (uint Width, uint Height) Draw(Snapshot state, Camera camera, int color, float exposure,
-                                          float particleSize, string? png = null, Snapshot? previous = null, Model? caption = null)
+    SDL_GPUCommandBuffer* StartFrame(out SDL_GPUTexture* target)
     {
-        ResizeParticles(state.Bodies.Length);
         var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
+        target = null;
         SDL_GPUTexture* swap = null;
         if (window != null)
         {
@@ -196,10 +198,30 @@ unsafe sealed class Renderer : IDisposable
             {
                 Check(SDL_SubmitGPUCommandBuffer(cmd));
                 SDL_Delay(16);
-                return default;
+                return null;
             }
             if (width != w || height != h) Resize(w, h);
         }
+        target = swap;
+        return cmd;
+    }
+
+    public (uint Width, uint Height) DrawWeb(WebMesh web, int steps, Camera camera, float depth, float exposure,
+                                             string? png = null, bool caption = false)
+    {
+        var cmd = StartFrame(out var swap);
+        if (cmd == null) return default;
+        web.Advance(cmd, steps);
+        web.Project(cmd, output, width, height, camera, depth, exposure);
+        return Present(cmd, swap, png, caption ? c => Caption.Web(c, (int)width, (int)height, web) : null);
+    }
+
+    public (uint Width, uint Height) Draw(Snapshot state, Camera camera, int color, float exposure,
+                                          float particleSize, string? png = null, Snapshot? previous = null, Model? caption = null)
+    {
+        ResizeParticles(state.Bodies.Length);
+        var cmd = StartFrame(out var swap);
+        if (cmd == null) return default;
         Upload(cmd, state, previous);
         var pass = Begin(cmd, hdr);
         SDL_BindGPUGraphicsPipeline(pass, cloud);
@@ -219,6 +241,12 @@ unsafe sealed class Renderer : IDisposable
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
         SDL_EndGPURenderPass(pass);
 
+        return Present(cmd, swap, png, caption == null ? null :
+            c => Caption.Paint(c, (int)width, (int)height, caption, state.Stats, color));
+    }
+
+    (uint Width, uint Height) Present(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swap, string? png, Action<SKCanvas>? caption)
+    {
         if (swap != null)
         {
             SDL_GPUBlitInfo blit = new() { source = new() { texture = output, w = width, h = height },
@@ -227,11 +255,11 @@ unsafe sealed class Renderer : IDisposable
             SDL_BlitGPUTexture(cmd, &blit);
         }
         if (png == null) Check(SDL_SubmitGPUCommandBuffer(cmd));
-        else Capture(cmd, png, caption, state.Stats, color);
+        else Capture(cmd, png, caption);
         return (width, height);
     }
 
-    void Capture(SDL_GPUCommandBuffer* cmd, string png, Model? caption, Diagnostics stats, int color)
+    void Capture(SDL_GPUCommandBuffer* cmd, string png, Action<SKCanvas>? caption)
     {
         var download = Transfer(pitch * height * 4, SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD);
         var copy = Need(SDL_BeginGPUCopyPass(cmd));
@@ -254,7 +282,7 @@ unsafe sealed class Renderer : IDisposable
             if (canvas != null && caption != null)
             {
                 canvas.Canvas.DrawImage(image!, 0, 0, new SKSamplingOptions());
-                Caption.Paint(canvas.Canvas, (int)width, (int)height, caption, stats, color);
+                caption(canvas.Canvas);
             }
             using var labeled = canvas?.Snapshot();
             using var data = (labeled == null ? pixels.Encode(SKEncodedImageFormat.Png, 100)
