@@ -56,7 +56,11 @@ unsafe class Program
             if (name == "web.comp")
             {
                 foreach (string kernel in new[] { "clearGrid", "deposit", "forwardFFT", "inverseFFT", "gradient", "advance", "project", "shade" })
+                {
                     Compile($"web.{kernel}.comp", $"#define {kernel} main\n" + sourceText);
+                    if (kernel is not ("clearGrid" or "shade"))
+                        Compile($"web256.{kernel}.comp", $"#define FINE_MESH 1\n#define {kernel} main\n" + sourceText);
+                }
             }
             else Compile(name, sourceText);
         }

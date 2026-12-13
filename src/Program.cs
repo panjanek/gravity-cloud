@@ -52,7 +52,7 @@ static unsafe class Program
     static void CaptureWeb(Options o, Renderer renderer)
     {
         using var web = renderer.CreateWeb(o.Web!);
-        var camera = Camera.Web(o.Slice);
+        var camera = Camera.Web(o.Slice, o.FollowView);
         int action = 0;
         foreach (int target in o.Steps)
         {
@@ -70,7 +70,7 @@ static unsafe class Program
         string prefix = Path.Combine(output, name);
         var size = renderer.DrawWeb(web, 0, camera, depth, exposure, prefix + ".png", caption);
         if (size.Width == 0) return;
-        var meta = new { mode = "web", web.Settings, mesh = WebSettings.Mesh, web.Step,
+        var meta = new { mode = "web", web.Settings, web.Settings.Mesh, web.Step,
             logScaleFactor = web.Settings.LogScale(web.Step),
             scaleFactor = double.IsFinite(web.Settings.Scale(web.Step)) ? web.Settings.Scale(web.Step) : (double?)null,
             redshift = web.Settings.Redshift(web.Step),
@@ -131,7 +131,7 @@ static unsafe class Program
     static void BenchmarkWeb(Options o, Renderer renderer)
     {
         using var web = renderer.CreateWeb(o.Web!);
-        var camera = Camera.Web(o.Slice);
+        var camera = Camera.Web(o.Slice, o.FollowView);
         renderer.DrawWeb(web, 1, camera, o.Depth, o.Exposure);
         web.Rewind();
         renderer.WaitIdle();

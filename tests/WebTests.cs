@@ -17,6 +17,13 @@ public class WebTests
         Assert.That(Options.Parse(["--mode", "web", "--n", "2097152", "--capture-steps", "0,512"]).Web!.Count,
             Is.EqualTo(2097152));
         Assert.That(web.Web!.Glass, Is.True);
+        Assert.That(web.FollowView, Is.False);
+        var fine = Options.Parse(["--mode", "web", "--n", "8000000", "--mesh", "256", "--slice-mode", "follow"]);
+        Assert.That(fine.FollowView, Is.True);
+        Assert.That(fine.Web!.Mesh, Is.EqualTo(256));
+        Assert.That(fine.Web.Count, Is.EqualTo(8000000));
+        Assert.That(Options.Parse(["--mode", "web", "--n", "4096000"]).Web!.Count, Is.EqualTo(4096000));
+        Assert.Throws<ArgumentException>(() => Options.Parse(["--mesh", "256"]));
         Assert.That(web.PauseAtOne, Is.False);
         var lattice = Options.Parse(["--mode", "web", "--layout", "lattice", "--pause-at-one",
             "--resolution", "1024", "--capture-steps", "0,1024,1200"]);
@@ -25,7 +32,7 @@ public class WebTests
         Assert.That(lattice.Steps.Last(), Is.EqualTo(1200));
         Assert.That(Options.Parse(["--mode", "web", "--profile-steps", "704"]).ProfileSteps, Is.EqualTo(704));
         foreach (var args in new[] { "--compute cpu", "--fast", "--resolution 999", "--layout noise",
-            "--depth 0", "--slice 1.1", "--contrast NaN", "--n 100", "--compare-steps 0" })
+            "--depth 0", "--slice 1.1", "--contrast NaN", "--n 100", "--compare-steps 0", "--mesh 96", "--slice-mode bad" })
             Assert.Throws<ArgumentException>(() => Options.Parse(("--mode web " + args).Split(' ')));
     }
 
@@ -46,10 +53,13 @@ public class WebTests
         Assert.That(slider.FromPosition(slider.Position), Is.EqualTo(0.8));
     }
 
-    [Test]
-    public void WebPanningAndZoomKeepTheCursorAnchorOnTheSlice()
+    [TestCase(false)]
+    [TestCase(true)]
+    public void WebPanningAndZoomKeepTheCursorAnchorOnTheSlice(bool follow)
     {
-        var camera = Camera.Web();
+        var camera = Camera.Web(followView: follow);
+        Vector3 normal = camera.Forward;
+        Vector3 center = camera.Pivot;
         const float aspect = 1.6f;
         Vector3 Point(float x, float y) => camera.Pivot + camera.ViewHeight *
             ((x - 0.5f) * aspect * camera.Right + (0.5f - y) * camera.Up);
@@ -61,8 +71,16 @@ public class WebTests
         Assert.That(Vector3.Distance(anchor, Point(0.4f, 0.65f)), Is.LessThan(1e-6));
         camera.Apply(new(0, "focus", 0.4f, 0.65f), aspect, []);
         Assert.That(Vector3.Distance(anchor, camera.Pivot), Is.LessThan(1e-6));
+        Assert.That(camera.SliceNormal, Is.EqualTo(follow ? camera.Forward : normal));
+        if (!follow) Assert.That(camera.PlaneOffset, Is.EqualTo(Vector3.Dot(center - anchor, normal)).Within(1e-6));
         camera.SetSlice(0.75f);
-        Assert.That(Vector3.Distance(anchor + 0.25f * camera.Forward, camera.Pivot), Is.LessThan(1e-6));
+        Assert.That(Vector3.Distance(anchor + 0.25f * camera.SliceNormal, camera.Pivot), Is.LessThan(1e-6));
+        camera.SetFollowView(true);
+        Vector3 locked = camera.Forward;
+        camera.SetFollowView(false);
+        camera.Apply(new(0, "orbit", Dx: -0.07f), aspect, []);
+        Assert.That(camera.SliceNormal, Is.EqualTo(locked));
+        Assert.That(camera.PlaneOffset, Is.Zero);
         camera.Apply(new(0, "home"), aspect, []);
         Assert.That(camera.Pivot, Is.EqualTo(new Vector3(0.5f)));
         Assert.That(camera.Rotation, Is.EqualTo(Camera.Web().Rotation));
@@ -141,27 +159,30 @@ public class WebTests
             Assert.That(x[i], Is.EqualTo(repeat[i]));
             Vector3 p = new(x[i].X, x[i].Y, x[i].Z);
             Assert.That(Vector3.Min(p, Vector3.Zero), Is.EqualTo(Vector3.Zero));
-            Assert.That(Math.Max(p.X, Math.Max(p.Y, p.Z)), Is.LessThan(WebSettings.Mesh));
+            Assert.That(Math.Max(p.X, Math.Max(p.Y, p.Z)), Is.LessThan(config.Mesh));
             Vector3 q = 2 * new Vector3(i % 64, (i / 64) % 64, i / 4096) + Vector3.One;
             Vector3 displacement = p - q;
-            displacement -= Vector3.Round(displacement / WebSettings.Mesh) * WebSettings.Mesh;
+            displacement -= Vector3.Round(displacement / config.Mesh) * config.Mesh;
             Vector4 v = x[i + config.Count];
             Assert.That(Vector4.Distance(v, new Vector4(displacement * stagger, 0)), Is.LessThan(2e-5));
         }
     }
 
-    [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
-    public unsafe void GpuWebGlassAndGrowthOnAllThreeAxes()
+    [TestCase(128)]
+    [TestCase(256)]
+    [NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public unsafe void GpuWebGlassAndGrowthOnAllThreeAxes(int mesh)
     {
         Renderer.Check(SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO));
         try
         {
-            const int m = WebSettings.Mesh, n = m * m * m;
+            const int m = WebSettings.DefaultMesh, n = m * m * m;
             string backend = Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto";
             var options = Options.Parse(["--mode", "web", "--n", n.ToString(), "--resolution", "256",
-                "--size", "345x233", "--backend", backend]);
+                "--size", "345x233", "--backend", backend, "--mesh", mesh.ToString()]);
             using var renderer = new Renderer(null, options);
             using var web = renderer.CreateWeb(options.Web! with { Contrast = 0 });
+            float spacing = (float)mesh / m;
             var positions = new Vector4[n];
             web.ReadPositions(positions);
 
@@ -169,8 +190,9 @@ public class WebTests
             // particles give an RMS count fluctuation of 1/sqrt(512) per bin.
             int[] bins = new int[16 * 16 * 16];
             Complex[] amplitude = new Complex[3];
-            foreach (var p in positions)
+            foreach (var point in positions)
             {
+                var p = point / spacing;
                 bins[(int)p.X / 8 + 16 * ((int)p.Y / 8 + 16 * ((int)p.Z / 8))]++;
                 for (int j = 0; j < 3; j++)
                     amplitude[j] += Complex.FromPolarCoordinates(1, Math.Tau * p[j]);
@@ -184,10 +206,11 @@ public class WebTests
             var seed = new Vector4[2 * n];
             float[] wave = Enumerable.Range(0, m).Select(i => (float)(0.025 * Math.Sin(Math.Tau * (i + 0.5) / m))).ToArray();
             float stagger = (float)Math.Exp(-web.Settings.StepSize / 2);
-            static Vector4 Center(int i) => new(i % m + 0.5f, i / m % m + 0.5f, i / (m * m) + 0.5f, 1);
+            Vector4 Center(int i) => new((i % m + 0.5f) * spacing, (i / m % m + 0.5f) * spacing, (i / (m * m) + 0.5f) * spacing, 1);
             for (int i = 0; i < n; i++)
             {
                 Vector4 d = new(wave[i % m], wave[i / m % m], wave[i / (m * m)], 0);
+                d *= spacing;
                 seed[i] = Center(i) + d;
                 seed[i + n] = d * stagger;
             }
@@ -211,6 +234,41 @@ public class WebTests
             Assert.That(peak, Is.LessThan(0.02));
         }
         finally { SDL_Quit(); }
+    }
+
+    [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public unsafe void GpuWebOrbitPreservesAnOffCenterKnotAcrossThePeriodicSeam()
+    {
+        Renderer.Check(SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO));
+        string path = Path.Combine(TestContext.CurrentContext.WorkDirectory, "test-orbit.png");
+        try
+        {
+            string backend = Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto";
+            var options = Options.Parse(["--mode", "web", "--n", "262144", "--layout", "lattice",
+                "--size", "480x300", "--backend", backend]);
+            using var renderer = new Renderer(null, options);
+            using var web = renderer.CreateWeb(options.Web!);
+            var camera = Camera.Web();
+            Vector3 delta = 0.55f * camera.Right;
+            Vector3 wrapped = camera.Pivot + delta - Vector3.UnitX;
+            Assert.That(wrapped.X, Is.InRange(0f, 0.1f));
+            var seed = new Vector4[2 * web.Settings.Count];
+            Array.Fill(seed, new Vector4(wrapped * web.Settings.Mesh, 1), 0, web.Settings.Count);
+            web.Initialize(seed);
+            byte KnotBrightness()
+            {
+                renderer.DrawWeb(web, 0, camera, 0.2f, 1, path);
+                using var image = SkiaSharp.SKBitmap.Decode(path);
+                int x = (int)(240 + 300 * Vector3.Dot(delta, camera.Right) / camera.ViewHeight);
+                return image.GetPixel(x, 150).Red;
+            }
+            Assert.That(KnotBrightness(), Is.GreaterThan(200));
+            camera.Apply(new(0, "orbit", Dx: 0.16f), 1.6f, []);
+            Assert.That(KnotBrightness(), Is.GreaterThan(200));
+            camera.SetFollowView(true);
+            Assert.That(KnotBrightness(), Is.LessThan(20));
+        }
+        finally { File.Delete(path); SDL_Quit(); }
     }
 
     [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]

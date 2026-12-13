@@ -18,10 +18,14 @@ sealed class Camera
     public bool Orthographic { get; private init; }
     public float ViewHeight => Distance / Focal;
     public float Slice { get; private set; } = 0.5f;
+    public bool FollowView { get; private set; }
+    Vector3 lockedNormal, planeOrigin;
+    public Vector3 SliceNormal => FollowView ? Forward : lockedNormal;
+    public float PlaneOffset => FollowView ? 0 : Vector3.Dot(planeOrigin - Pivot, lockedNormal);
 
-    public static Camera Web(float slice = 0.5f)
+    public static Camera Web(float slice = 0.5f, bool followView = false)
     {
-        var camera = new Camera { Orthographic = true };
+        var camera = new Camera { Orthographic = true, FollowView = followView };
         camera.ResetSlice();
         camera.SetSlice(slice);
         return camera;
@@ -31,13 +35,29 @@ sealed class Camera
     {
         Rotation = Quaternion.CreateFromYawPitchRoll(0.39f, -0.26f, 0);
         Pivot = new Vector3(0.5f);
+        LockPlane();
         Slice = 0.5f;
         Distance = ReferenceDistance = 0.74f * Focal;
     }
 
+    void LockPlane()
+    {
+        lockedNormal = Forward;
+        planeOrigin = Pivot;
+    }
+
+    public void SetFollowView(bool follow)
+    {
+        if (FollowView == follow) return;
+        FollowView = follow;
+        if (!follow) LockPlane();
+    }
+
     public void SetSlice(float value)
     {
-        Pivot += Forward * (value - Slice);
+        Vector3 shift = SliceNormal * (value - Slice);
+        Pivot += shift;
+        planeOrigin += shift;
         Slice = value;
     }
 

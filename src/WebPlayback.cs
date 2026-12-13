@@ -88,7 +88,8 @@ sealed class WebProfile
         {
             mode = "web",
             options.Web,
-            mesh = WebSettings.Mesh,
+            mesh = options.Web!.Mesh,
+            options.FollowView,
             renderer.Backend,
             size.Width,
             size.Height,

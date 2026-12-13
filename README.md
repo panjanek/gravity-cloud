@@ -68,13 +68,15 @@ Color, apparent particle size and exposure affect only rendering. The camera rem
 
 ### Cosmic Web
 
-Use the [web controls](docs/web-controls.png) to choose 262,144, 1,000,000 (default) or 2,097,152 particles. Choose a new seed with the shuffle button. Increasing **Initial contrast** makes structures form sooner. Changing seed, count, initial contrast, layout or integration resolution restarts the run.
+Use the [web controls](docs/web-controls.png) to choose 262,144, 1,000,000 (default), 2,097,152, 4,096,000 or 8,000,000 particles. Choose a new seed with the shuffle button. Increasing **Initial contrast** makes structures form sooner. Changing seed, count, initial contrast, layout, mesh or integration resolution restarts the run.
 
 - **Glass** is the default starting layout. The GPU relaxes a random sample once per particle count per session. **Lattice** restores the original regular layout for comparison. Both receive the same seeded displacement field.
-- **Steps to a = 1** sets the integration resolution. Choose 256, 512 (default), 1024 or 2048 equal steps in ln(a) from a = 0.025 to 1. More steps give finer time resolution and take longer at the same playback speed. The force mesh stays at 128³.
+- **Gravity mesh** sets the spatial resolution. For live exploration, try 4,096,000 particles at 128³. At 256³ the force solver resolves smaller knots but needs more time and memory. Try 8,000,000 particles with that mesh to reduce grain.
+- **Steps to a = 1** sets the integration resolution. Choose 256, 512 (default), 1024 or 2048 equal steps in ln(a) from a = 0.025 to 1. More steps give finer time resolution and take longer at the same playback speed.
 - **At a = 1** defaults to **Continue**. Choose **Pause** to stop at the gold marker. Press **Space** to continue beyond it. The clock reports the scale factor a and redshift z = 1/a − 1.
 - Drag **Expansion** and release to seek and pause. The timeline extends automatically. Earlier steps are reconstructed from the initial state and can take several seconds. **R** rewinds without moving the camera.
-- Use **Slice center** to move along the current viewing direction. **Slice thickness** controls how much of the box contributes to the projected density. **Exposure** changes brightness. Blue traces diffuse material and gold highlights dense knots. The orthographic view repeats periodically beyond the box boundaries.
+- **Slice plane** defaults to **Fixed**. Orbit to see the same structures from the side. The slice appears narrow when viewed edge-on. Select **Follow view** to scan through the volume as you turn, then **Fixed** to hold the new plane. **Home** restores the starting view.
+- **Slice center** moves the slice perpendicular to its plane. **Slice thickness** controls how much of the box contributes to the projected density. **Exposure** changes brightness. Blue traces diffuse material and gold highlights dense knots. The orthographic view repeats periodically beyond the box boundaries.
 - Left drag rotates the 3D view about the slice center. Right or middle drag pans. The wheel zooms around the pointer. The camera works while paused and throughout expansion.
 - Playback ranges from ⅛× to 4×. At 1× the solver takes at most one step per frame to avoid prolonged stutter after missed refreshes. The actual rate depends on display refresh, GPU and viewport size.
 
@@ -89,6 +91,8 @@ dotnet run -c Release --project src -- --preset cold --n 4096 --camera fit-cold.
 dotnet run -c Release --project src -- --preset rotating --seed 42 --n 16384 --particle-size 1 --capture-steps 880 --out captures/spin
 dotnet run -c Release --project src -- --mode web --n 2097152 --seed 42 --layout glass --resolution 512 --contrast 0.115 --slice 0.5 --depth 0.2 --capture-steps 0,256,512,704 --out captures/web
 dotnet run -c Release --project src -- --mode web --n 2097152 --layout lattice --resolution 1024 --pause-at-one
+dotnet run -c Release --project src -- --mode web --n 4096000 --mesh 128 --slice-mode fixed --pause-at-one
+dotnet run -c Release --project src -- --mode web --n 8000000 --mesh 256 --slice-mode follow --capture-steps 512 --out captures/fine
 ```
 
 Capture runs render off-screen through the same GPU pipelines, then exit. A graphics device and SDL video driver are required. The optional `--hud` adds labels. Files use the names `step-000000.png` and `step-000000.json`, with the requested step number. Reusing an output directory replaces matching files. The JSON includes the model, camera, backend, dimensions and exposure. Cloud captures include color, momentum and energy diagnostics. Web captures include layout, integration resolution, contrast, mesh size, depth, scale factor, ln(a) and redshift. For extremely late times, `scaleFactor` becomes null when a exceeds the floating-point range.

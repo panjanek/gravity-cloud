@@ -119,7 +119,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     void RefreshPanel(double now) =>
         panel.Refresh(new(model, state.Stats, Paused, fullscreen, playback?.Tree?.Accelerator != null, Speed, color,
             particleSize, exposure, fps, rate, now < messageUntil ? message : "",
-            web?.Settings, web?.Step ?? 0, camera.Slice, depth, webClock.Target, webClock.PauseAtOne), now);
+            web?.Settings, web?.Step ?? 0, camera.Slice, depth, webClock.Target, webClock.PauseAtOne, camera.FollowView), now);
 
     void DrawWeb(WebMesh mesh, double now)
     {
@@ -356,6 +356,11 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 int resolution = WebSettings.Resolutions[(int)value];
                 if (webSettings.Resolution != resolution) StartWeb(webSettings with { Resolution = resolution });
                 break;
+            case Control.Mesh:
+                int size = WebSettings.Meshes[(int)value];
+                if (webSettings.Mesh != size) StartWeb(webSettings with { Mesh = size });
+                break;
+            case Control.SliceMode: camera.SetFollowView(value == 1); break;
             case Control.AtOne:
                 webClock.PauseAtOne = value == 0;
                 break;
@@ -421,7 +426,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             StopCloud();
             renderer.SetWebPacing(true);
             panel.ModeChanged();
-            camera = Camera.Web(options.Slice);
+            camera = Camera.Web(options.Slice, options.FollowView);
             state = previous = new(0);
         }
         webClock.Play(webClock.Paused && web?.Step != webSettings.Resolution);

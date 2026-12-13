@@ -10,12 +10,12 @@ enum Control
 {
     None, Help, Pause, Step, Fit, Fullscreen, Capture, NewSeed, Preset, Count, CountOption,
     Speed, Dt, Color, Size, Exposure, Compute, Mode, Quality, Theta,
-    Restart, Contrast, Progress, Slice, Depth, Layout, Resolution, AtOne
+    Restart, Contrast, Progress, Slice, Depth, Layout, Resolution, AtOne, Mesh, SliceMode
 }
 
 record PanelState(Model Model, Diagnostics Stats, bool Paused, bool Fullscreen, bool UseGpu, float Speed,
     int Color, float Size, float Exposure, int Fps, int StepsPerSecond, string Message,
-    WebSettings? Web, long WebStep, float Slice, float Depth, long? Seeking, bool PauseAtOne);
+    WebSettings? Web, long WebStep, float Slice, float Depth, long? Seeking, bool PauseAtOne, bool FollowView);
 
 unsafe sealed partial class ConfigWindow : IDisposable
 {

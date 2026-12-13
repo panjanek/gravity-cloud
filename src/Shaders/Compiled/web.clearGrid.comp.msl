@@ -24,5 +24,5 @@ struct type_Uniforms
 
 kernel void main0(device type_RWStructuredBuffer_uint& field [[buffer(0)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
 {
-    field._m0[gl_GlobalInvocationID.x] = 0u;
+    field._m0[gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 8388608u)] = 0u;
 }

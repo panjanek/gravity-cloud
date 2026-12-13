@@ -1,0 +1,78 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct type_RWStructuredBuffer_v4float
+{
+    float4 _m0[1];
+};
+
+struct type_RWStructuredBuffer_uint
+{
+    uint _m0[1];
+};
+
+struct type_Uniforms
+{
+    uint count;
+    uint axis;
+    float dt;
+    float decay;
+    float4 meshOffset;
+};
+
+kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWStructuredBuffer_v4float& particles [[buffer(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    do
+    {
+        if (gl_GlobalInvocationID.x >= Uniforms.count)
+        {
+            break;
+        }
+        float4 _66 = particles._m0[gl_GlobalInvocationID.x];
+        float3 _71 = _66.xyz + Uniforms.meshOffset.xyz;
+        uint3 _73 = uint3(floor(_71));
+        float3 _74 = fract(_71);
+        uint3 _75 = _73 & uint3(255u);
+        uint _82 = _75.x + (256u * (_75.y + (256u * _75.z)));
+        float3 _94 = float3(1.0) - _74;
+        float _95 = _94.x;
+        float _96 = _94.y;
+        float _97 = _95 * _96;
+        float _98 = _94.z;
+        uint3 _102 = (_73 + uint3(1u, 0u, 0u)) & uint3(255u);
+        uint _109 = _102.x + (256u * (_102.y + (256u * _102.z)));
+        float _121 = _74.x;
+        float _122 = _121 * _96;
+        uint3 _127 = (_73 + uint3(0u, 1u, 0u)) & uint3(255u);
+        uint _134 = _127.x + (256u * (_127.y + (256u * _127.z)));
+        float _146 = _74.y;
+        float _147 = _95 * _146;
+        uint3 _152 = (_73 + uint3(1u, 1u, 0u)) & uint3(255u);
+        uint _159 = _152.x + (256u * (_152.y + (256u * _152.z)));
+        float _171 = _121 * _146;
+        uint3 _176 = (_73 + uint3(0u, 0u, 1u)) & uint3(255u);
+        uint _183 = _176.x + (256u * (_176.y + (256u * _176.z)));
+        float _195 = _74.z;
+        uint3 _200 = (_73 + uint3(1u, 0u, 1u)) & uint3(255u);
+        uint _207 = _200.x + (256u * (_200.y + (256u * _200.z)));
+        float3 _221 = (((((as_type<float3>(uint3(field._m0[33554432u + _82], field._m0[50331648u + _82], field._m0[67108864u + _82])) * (_97 * _98)) + (as_type<float3>(uint3(field._m0[33554432u + _109], field._m0[50331648u + _109], field._m0[67108864u + _109])) * (_122 * _98))) + (as_type<float3>(uint3(field._m0[33554432u + _134], field._m0[50331648u + _134], field._m0[67108864u + _134])) * (_147 * _98))) + (as_type<float3>(uint3(field._m0[33554432u + _159], field._m0[50331648u + _159], field._m0[67108864u + _159])) * (_171 * _98))) + (as_type<float3>(uint3(field._m0[33554432u + _183], field._m0[50331648u + _183], field._m0[67108864u + _183])) * (_97 * _195))) + (as_type<float3>(uint3(field._m0[33554432u + _207], field._m0[50331648u + _207], field._m0[67108864u + _207])) * (_122 * _195));
+        uint3 _223 = (_73 + uint3(0u, 1u, 1u)) & uint3(255u);
+        uint _230 = _223.x + (256u * (_223.y + (256u * _223.z)));
+        uint3 _246 = (_73 + uint3(1u)) & uint3(255u);
+        uint _253 = _246.x + (256u * (_246.y + (256u * _246.z)));
+        uint _256 = field._m0[33554432u + _253];
+        uint _259 = field._m0[50331648u + _253];
+        uint _262 = field._m0[67108864u + _253];
+        uint _268 = Uniforms.count + gl_GlobalInvocationID.x;
+        float4 _270 = particles._m0[_268];
+        float3 _281 = (_270.xyz * Uniforms.decay) + (((_221 + (as_type<float3>(uint3(field._m0[33554432u + _230], field._m0[50331648u + _230], field._m0[67108864u + _230])) * (_147 * _195))) + (as_type<float3>(uint3(_256, _259, _262)) * (_171 * _195))) * ((Uniforms.meshOffset.w * 2.0) * (1.0 - Uniforms.decay)));
+        float3 _285 = _66.xyz + (_281 * Uniforms.dt);
+        float3 _289 = _285 - (floor(_285 * float3(0.00390625)) * 256.0);
+        float3 _292 = _289 - (step(float3(256.0), _289) * 256.0);
+        particles._m0[gl_GlobalInvocationID.x] = float4(_292, 1.0);
+        particles._m0[_268] = float4(_281, 0.0);
+        break;
+    } while(false);
+}

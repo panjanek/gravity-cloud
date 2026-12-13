@@ -9,7 +9,9 @@ namespace GravityCloud;
 // retained in the upload buffer for rewind. No readbacks during evolution.
 unsafe sealed class WebMesh : IDisposable
 {
-    const uint M = WebSettings.Mesh, Cells = M * M * M;
+    uint M;
+    uint Cells => M * M * M;
+    const uint GroupsPerRow = 32768;
     const int GlassSteps = 40, BatchSize = 8;
     enum Kernel { ClearGrid, Deposit, ForwardFFT, InverseFFT, Gradient, Advance, Project, Shade }
     readonly SDL_GPUComputePipeline*[] pipelines = new SDL_GPUComputePipeline*[8];
@@ -40,35 +42,6 @@ unsafe sealed class WebMesh : IDisposable
         Settings = settings;
         try
         {
-            foreach (Kernel k in Enum.GetValues<Kernel>())
-            {
-                string name = k.ToString();
-                byte[] bytes = LoadShader($"web.{char.ToLowerInvariant(name[0])}{name[1..]}.comp", format);
-                fixed (byte* code = bytes, entry = format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL ? "main0"u8 : "main"u8)
-                {
-                    SDL_GPUComputePipelineCreateInfo info = new()
-                    {
-                        code = code,
-                        code_size = (nuint)(bytes.Length - 1),
-                        format = format,
-                        entrypoint = entry,
-                        threadcount_x = k switch
-                        {
-                            Kernel.Shade => 16,
-                            Kernel.ClearGrid => 256,
-                            Kernel.ForwardFFT or Kernel.InverseFFT => M / 2,
-                            _ => 128
-                        },
-                        threadcount_y = k == Kernel.Shade ? 16u : 1,
-                        threadcount_z = 1,
-                        num_readwrite_storage_buffers = BufferCount(k),
-                        num_readwrite_storage_textures = k == Kernel.Shade ? 1u : 0,
-                        num_readonly_storage_buffers = k == Kernel.Shade ? 1u : 0,
-                        num_uniform_buffers = k is Kernel.ClearGrid or Kernel.Gradient ? 0u : 1
-                    };
-                    pipelines[(int)k] = Need(SDL_CreateGPUComputePipeline(gpu, &info));
-                }
-            }
             particles = Buffer(Bytes);
             SDL_GPUTransferBufferCreateInfo upload = new()
             {
@@ -76,16 +49,60 @@ unsafe sealed class WebMesh : IDisposable
                 usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD
             };
             initial = Need(SDL_CreateGPUTransferBuffer(gpu, &upload));
-            EnsureCapacity(5 * Cells);
+            uint mesh = (uint)settings.Mesh;
+            EnsureCapacity(5 * mesh * mesh * mesh);
             Vector3[]? glass = null;
             if (settings.Glass && !glassCache.TryGetValue(settings.Count, out glass))
             {
+                // Use the same normalized glass at both resolutions, so changing
+                // the force grid leaves the starting positions and velocities intact.
+                SetMesh(WebSettings.DefaultMesh, format);
                 glass = CreateGlass();
                 glassCache.Add(settings.Count, glass);
             }
+            SetMesh(mesh, format);
             Initialize(WebSeed.Bodies(settings, glass));
         }
         catch { Dispose(); throw; }
+    }
+
+    void SetMesh(uint size, SDL_GPUShaderFormat format)
+    {
+        if (M == size) return;
+        M = size;
+        foreach (Kernel k in Enum.GetValues<Kernel>())
+        {
+            if (pipelines[(int)k] != null && k is Kernel.ClearGrid or Kernel.Shade) continue;
+            string name = k.ToString();
+            string prefix = M == 256 && k is not (Kernel.ClearGrid or Kernel.Shade) ? "web256" : "web";
+            byte[] bytes = LoadShader($"{prefix}.{char.ToLowerInvariant(name[0])}{name[1..]}.comp", format);
+            fixed (byte* code = bytes, entry = format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL ? "main0"u8 : "main"u8)
+            {
+                SDL_GPUComputePipelineCreateInfo info = new()
+                {
+                    code = code,
+                    code_size = (nuint)(bytes.Length - 1),
+                    format = format,
+                    entrypoint = entry,
+                    threadcount_x = k switch
+                    {
+                        Kernel.Shade => 16,
+                        Kernel.ClearGrid => 256,
+                        Kernel.ForwardFFT or Kernel.InverseFFT => M / 2,
+                        _ => 128
+                    },
+                    threadcount_y = k == Kernel.Shade ? 16u : 1,
+                    threadcount_z = 1,
+                    num_readwrite_storage_buffers = BufferCount(k),
+                    num_readwrite_storage_textures = k == Kernel.Shade ? 1u : 0,
+                    num_readonly_storage_buffers = k == Kernel.Shade ? 1u : 0,
+                    num_uniform_buffers = k is Kernel.ClearGrid or Kernel.Gradient ? 0u : 1
+                };
+                var next = Need(SDL_CreateGPUComputePipeline(gpu, &info));
+                if (pipelines[(int)k] != null) SDL_ReleaseGPUComputePipeline(gpu, pipelines[(int)k]);
+                pipelines[(int)k] = next;
+            }
+        }
     }
 
     static uint BufferCount(Kernel k) => k switch
@@ -146,7 +163,15 @@ unsafe sealed class WebMesh : IDisposable
         SDL_BindGPUComputePipeline(pass, pipelines[(int)k]);
         if (k is not (Kernel.ClearGrid or Kernel.Gradient))
             SDL_PushGPUComputeUniformData(cmd, 0, (nint)(&parameters), k == Kernel.Project ? (uint)sizeof(Parameters) : 32);
-        SDL_DispatchGPUCompute(pass, groups, 1, 1);
+        // D3D12 limits each dispatch dimension to 65535 groups. Only the
+        // clear and gradient passes can exceed this, with whole rows of work.
+        if (groups > 65535)
+        {
+            if (k is not (Kernel.ClearGrid or Kernel.Gradient) || groups % GroupsPerRow != 0)
+                throw new InvalidOperationException("Unsupported GPU dispatch dimensions.");
+            SDL_DispatchGPUCompute(pass, GroupsPerRow, groups / GroupsPerRow, 1);
+        }
+        else SDL_DispatchGPUCompute(pass, groups, 1, 1);
         SDL_EndGPUComputePass(pass);
     }
 
@@ -175,7 +200,7 @@ unsafe sealed class WebMesh : IDisposable
             Dispatch(cmd, Kernel.Deposit, (Count + 127) / 128, p);
             // X packs two real rows per FFT. Y and Z only transform the
             // non-redundant half of the X spectrum, including its Nyquist bin.
-            static uint Rows(uint axis) => axis == 0 ? M * M / 2 : (M / 2 + 1) * M;
+            uint Rows(uint axis) => axis == 0 ? M * M / 2 : (M / 2 + 1) * M;
             for (p.Axis = 0; p.Axis < 3; p.Axis++) Dispatch(cmd, Kernel.ForwardFFT, Rows(p.Axis), p);
             for (int axis = 2; axis >= 0; axis--)
             {
@@ -259,22 +284,41 @@ unsafe sealed class WebMesh : IDisposable
                         Camera camera, float depth, float exposure)
     {
         // Reuse FFT storage for the projected histogram. Round up the last clear group.
-        uint words = (width * height + 255) & ~255u;
+        uint alignment = width * height > 65535 * 256 ? GroupsPerRow * 256 : 256;
+        uint words = (width * height + alignment - 1) & ~(alignment - 1);
         EnsureCapacity(words);
         float pixels = height / camera.ViewHeight;
-        Vector3 extent = Vector3.Abs(camera.Right) * ((width + 2) / pixels)
-                       + Vector3.Abs(camera.Up) * ((height + 2) / pixels)
-                       + Vector3.Abs(camera.Forward) * depth;
-        // The depth taper integrates to 0.85 of the slab. Mass is in units of 1/1024.
+        Vector3 normal = camera.SliceNormal;
+        float offset = camera.PlaneOffset;
+        Vector2 halfView = new Vector2(width + 2, height + 2) / (2 * pixels);
+        float radius = 0, halfDepth = depth / 2;
+        Vector3 extent = Vector3.Abs(camera.Right) * halfView.X + Vector3.Abs(camera.Up) * halfView.Y;
+        if (camera.FollowView) extent += Vector3.Abs(camera.Forward) * halfDepth;
+        else
+        {
+            // A periodic plane seen edge-on has infinitely many projected copies.
+            // Keep a finite disk fixed during orbit, fully covering the home view.
+            // Intersect its world bounds with the visible prism for faster projection.
+            radius = Math.Max(0.75f, halfView.Length());
+            float outer = radius * 1.25f;
+            Vector3 disk = Vector3.SquareRoot(Vector3.Max(Vector3.Zero, Vector3.One - normal * normal)) * outer
+                         + Vector3.Abs(normal) * halfDepth;
+            float cos = Math.Abs(Vector3.Dot(normal, camera.Forward));
+            float reach = outer * MathF.Sqrt(Math.Max(0, 1 - cos * cos)) + halfDepth * cos;
+            extent += Vector3.Abs(camera.Forward) * reach
+                    + Vector3.Abs((normal - camera.Forward * Vector3.Dot(normal, camera.Forward)) * offset);
+            extent = Vector3.Min(extent, disk);
+        }
+        // The depth taper integrates to 0.85 of the slab. The shader returns 1/1024 units.
         float densityScale = pixels * pixels / (1024 * (float)Count * 0.85f * depth);
         Parameters p = new()
         {
             Count = Count,
-            Center = new(camera.Pivot, depth / 2),
+            Center = new(camera.Pivot + normal * offset, halfDepth),
             Right = new(camera.Right * pixels, 0),
             Down = new(-camera.Up * pixels, 0),
-            Normal = new(camera.Forward, 0),
-            Extent = new(extent / 2, 0),
+            Normal = new(normal, offset),
+            Extent = new(extent, radius),
             Width = width,
             Height = height,
             DensityScale = densityScale,

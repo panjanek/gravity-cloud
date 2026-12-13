@@ -1,7 +1,12 @@
 // Mesh spacing = 1. Periodic matter-only universe, time = log(a).
 // RW buffers retained on the GPU between compute passes.
+#ifdef FINE_MESH
+#define M 256
+#define LOGM 8
+#else
 #define M 128
 #define LOGM 7
+#endif
 #ifndef shade
 RWStructuredBuffer<float4> particles : register(u1, space1);
 RWStructuredBuffer<uint> field : register(u0, space1);
@@ -13,17 +18,19 @@ cbuffer Uniforms : register(b0, space2) {
     float4 center; // xyz in box units, w = half slice thickness
     float4 right;  // xy basis scaled to pixels per unit
     float4 down;
-    float4 normal;
-    float4 extent; // world AABB of visible slab
+    float4 normal; // fixed or camera-aligned plane, w = signed offset from pivot
+    float4 extent; // half bounds of visible slab, w = in-plane radius (0 for view slice)
     uint width, height;
     float densityScale, exposure;
 #else
     float4 meshOffset; // xyz in cells, w = +1 for gravity or -1 for glass
 #endif
 };
+// At eight million particles 1024 units per body would overflow even the
+// total-mass normalization. Keep a fully collapsed cell within uint range.
+uint massUnits() { return count >= 4194304 ? 512 : 1024; }
 #if !defined(project) && !defined(shade)
 #define S (M*M*M)
-#define Q 1024
 uint cell(uint3 p) {
     p &= M-1;
     return p.x + M*(p.y + M*p.z);
@@ -34,8 +41,9 @@ float weight(uint3 b, float3 t) {
     return w.x*w.y*w.z;
 }
 [numthreads(256,1,1)]
-void clearGrid(uint i : SV_DispatchThreadID) {
-    field[i]=0;
+void clearGrid(uint2 id : SV_DispatchThreadID) {
+    // Large grids use multiple rows of 32768 groups (see WebMesh.Dispatch).
+    field[id.x + id.y * (32768 * 256)] = 0;
 }
 [numthreads(128,1,1)]
 void deposit(uint i : SV_DispatchThreadID) {
@@ -45,7 +53,7 @@ void deposit(uint i : SV_DispatchThreadID) {
     float3 t=frac(x);
     [unroll] for(uint j=0;j<8;j++){
         uint3 b=corner(j);
-        uint mass=uint(round(Q*weight(b,t)));
+        uint mass=uint(round(massUnits()*weight(b,t)));
         InterlockedAdd(field[2*cell(base+b)],mass);
     }
 }
@@ -65,7 +73,7 @@ float2 readFFT(uint i, bool inverse) {
     if (axis != 0) return readComplex(i);
     if (!inverse) {
         float2 mass = float2(field[2*i], field[2*(i+M)]);
-        return mass * (float(S) / float(count*Q)) - 1;
+        return mass * (float(S) / (float(count)*massUnits())) - 1;
     }
 
     // After inverse Z and Y, restore the negative X frequencies by
@@ -134,7 +142,8 @@ void forwardFFT(uint row:SV_GroupID,uint t:SV_GroupIndex) {transform(row,t,false
 void inverseFFT(uint row:SV_GroupID,uint t:SV_GroupIndex) {transform(row,t,true);}
 float phi(uint3 p){ return asfloat(field[2*cell(p)]); }
 [numthreads(128,1,1)]
-void gradient(uint i:SV_DispatchThreadID){
+void gradient(uint2 id:SV_DispatchThreadID){
+    uint i = id.x + id.y * (32768 * 128);
     if(i>=S)return;
     uint3 p=uint3(i%M,(i/M)%M,i/(M*M));
     uint3 dx=uint3(1,0,0),dy=dx.zxy,dz=dx.yzx;
@@ -180,17 +189,25 @@ void project(uint i : SV_DispatchThreadID) {
         float3 delta = pos + float3(x,y,z);
         float depth = abs(dot(delta, normal.xyz));
         if (depth >= center.w) continue;
+        float weightZ = 1 - smoothstep(0.7 * center.w, center.w, depth);
+        if (extent.w > 0) {
+            float radius2 = dot(delta, delta) - depth * depth;
+            float inner2 = extent.w * extent.w;
+            if (radius2 >= 1.5625 * inner2) continue;
+            weightZ *= 1 - smoothstep(inner2, 1.5625 * inner2, radius2);
+            delta += normal.w * normal.xyz;
+        }
         float2 xy = float2(dot(delta, right.xyz), dot(delta, down.xyz))
                   + 0.5 * float2(width, height) - 0.5;
+        if (any(xy <= -1) || any(xy >= float2(width, height))) continue;
         int2 base = (int2)floor(xy);
         float2 f = frac(xy);
-        float weightZ = 1 - smoothstep(0.7 * center.w, center.w, depth);
         [unroll] for (uint j = 0; j < 4; j++) {
             int2 c = int2(j & 1, j >> 1);
             uint2 p = (uint2)(base + c);
             if (p.x < width && p.y < height) {
                 float2 w = lerp(1-f, f, c);
-                InterlockedAdd(field[p.x + width*p.y], uint(round(1024*w.x*w.y*weightZ)));
+                InterlockedAdd(field[p.x + width*p.y], uint(round(massUnits()*w.x*w.y*weightZ)));
             }
         }
     }
@@ -224,7 +241,8 @@ void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
     float2 total = 0;
     [unroll] for (int y = 0; y < 15; y++)
         total += horizontal[t.y + y][t.x] * kernelWeight(y);
-    float2 density = total / float2(4096,256);
+    // Restore the display's reference units before selecting the filter width.
+    float2 density = total * (1024.0 / massUnits()) / float2(4096,256);
     // Keep fine detail only in overdense regions with enough samples to
     // resolve it. Thin slices and deep zoom otherwise amplify single particles.
     float detail = smoothstep(0.8, 3.0, density.x * densityScale)

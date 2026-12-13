@@ -3,11 +3,13 @@ using System.Numerics;
 namespace GravityCloud;
 
 sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.DefaultContrast,
-                          int Resolution = 512, bool Glass = true)
+                          int Resolution = 512, bool Glass = true, int Mesh = WebSettings.DefaultMesh)
 {
     public const double DefaultContrast = 0.115;
-    public const int Mesh = 128;
-    public static readonly int[] Counts = [262144, 1000000, 2097152];
+    public const int DefaultMesh = 128;
+    public static readonly int[] Meshes = [DefaultMesh, 256];
+    // Exact cubes keep the regular lattice available at every count.
+    public static readonly int[] Counts = [262144, 1000000, 2097152, 4096000, 8000000];
     public static readonly int[] Resolutions = [256, 512, 1024, 2048];
 
     // Resolution counts steps from a = 1/40 to a = 1, independent of when playback stops.
@@ -104,13 +106,13 @@ static class WebSeed
     // Bins only affect ordering. Coordinates stay continuous and periodic.
     internal static Vector3[] OrderGlass(ReadOnlySpan<Vector4> points)
     {
-        const int bins = 32, width = WebSettings.Mesh / bins;
+        const int bins = 32, width = WebSettings.DefaultMesh / bins;
         static int Bin(Vector4 p) => (int)p.X / width + bins * ((int)p.Y / width + bins * ((int)p.Z / width));
         int[] offsets = new int[bins * bins * bins + 1];
         foreach (var p in points) offsets[Bin(p) + 1]++;
         for (int i = 1; i < offsets.Length; i++) offsets[i] += offsets[i - 1];
         var sorted = new Vector3[points.Length];
-        foreach (var p in points) sorted[offsets[Bin(p)]++] = new Vector3(p.X, p.Y, p.Z) / WebSettings.Mesh;
+        foreach (var p in points) sorted[offsets[Bin(p)]++] = new Vector3(p.X, p.Y, p.Z) / WebSettings.DefaultMesh;
         return sorted;
     }
 
@@ -123,7 +125,7 @@ static class WebSeed
             throw new ArgumentException("Initial particle layout does not match the web settings.");
         var field = Field(settings.Contrast, settings.Seed);
         var bodies = new Vector4[2 * n];
-        const int mesh = WebSettings.Mesh;
+        int mesh = settings.Mesh;
         float velocityScale = mesh * (float)Math.Exp(-settings.StepSize / 2);
         Parallel.For(0, side, layer =>
         {
