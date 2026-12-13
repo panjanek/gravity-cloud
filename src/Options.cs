@@ -7,7 +7,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
     int Color, float Exposure, int[] Steps, CameraAction[] Actions, string Output, int Benchmark,
     double? ThetaOverride, double? StepOverride, float ParticleSize, bool Fullscreen,
     bool UseGpu, int ProfileSteps, int[] CompareSteps, WebSettings? Web, float Slice, float Depth, bool Fast,
-    bool PauseAtOne, bool FollowView)
+    bool PauseAtOne, WebView View, float Radius)
 {
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -20,7 +20,8 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         Gravity Cloud
           --mode cloud|web    Isolated cloud (default) or GPU Cosmic Web
           --mode web --n 262144|1000000|2097152|4096000|8000000 --mesh 128|256
-          --contrast 0.115 --slice 0.5 --depth 0.2 --slice-mode fixed|follow
+          --field 64|128|256 --contrast 0.165
+          --slice-mode volume|fixed|follow --radius 0.8 --slice 0.5 --depth 0.2
           --layout glass|lattice --resolution 256|512|1024|2048    Steps from a=0.025 to a=1
           --pause-at-one       Pause at a=1 instead of continuing automatically
           --fast    Use theta 0.8 for Warm and Spin, 0.3 for At rest
@@ -44,7 +45,10 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         int seed = 42, w = 1280, h = 800, benchmark = 0, color = 1;
         string mode = "cloud";
         bool fast = false;
-        string layout = "glass", sliceMode = "fixed";
+        string layout = "glass";
+        WebView view = WebView.Volume;
+        float radius = Camera.DefaultRadius;
+        int field = WebSettings.DefaultField;
         int resolution = 512, mesh = WebSettings.DefaultMesh;
         bool pauseAtOne = false;
         double contrast = WebSettings.DefaultContrast;
@@ -71,7 +75,13 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 case "--fast": fast = true; break;
                 case "--layout": layout = Next(); break;
                 case "--mesh": mesh = int.Parse(Next()); break;
-                case "--slice-mode": sliceMode = Next(); break;
+                case "--field": field = int.Parse(Next()); break;
+                case "--radius": radius = float.Parse(Next()); break;
+                case "--slice-mode": view = Next() switch
+                {
+                    "volume" => WebView.Volume, "fixed" => WebView.Fixed, "follow" => WebView.Follow,
+                    _ => throw new ArgumentException("Choose --slice-mode volume, fixed or follow.")
+                }; break;
                 case "--resolution": resolution = int.Parse(Next()); break;
                 case "--pause-at-one": pauseAtOne = true; break;
                 case "--contrast": contrast = double.Parse(Next()); break;
@@ -118,9 +128,13 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         {
             if (layout is not ("glass" or "lattice") || !WebSettings.Resolutions.Contains(resolution))
                 throw new ArgumentException("Choose --layout glass or lattice and --resolution 256, 512, 1024 or 2048.");
-            if (!WebSettings.Meshes.Contains(mesh) || sliceMode is not ("fixed" or "follow"))
-                throw new ArgumentException("Choose --mesh 128 or 256 and --slice-mode fixed or follow.");
-            web = new(count ?? 1_000_000, seed, contrast, resolution, layout == "glass", mesh);
+            if (!WebSettings.Meshes.Contains(mesh) || !WebSettings.Fields.Contains(field))
+                throw new ArgumentException("Choose --mesh 128 or 256 and --field 64, 128 or 256.");
+            if (!(radius is >= 0.1f and <= 1.25f))
+                throw new ArgumentException("Choose a volume radius in the range 0.1–1.25.");
+            if (!args.Contains("--slice-mode") && !args.Contains("--radius") && (args.Contains("--slice") || args.Contains("--depth")))
+                view = WebView.Fixed;
+            web = new(count ?? WebSettings.DefaultCount, seed, contrast, resolution, layout == "glass", mesh, field);
             if (!WebSettings.Counts.Contains(web.Count) || !(contrast is >= 0.025 and <= 0.2)
                 || !(slice is >= 0 and <= 1) || !(depth is >= 0.02f and <= 1))
                 throw new ArgumentException($"Web requires a particle count from [{string.Join(", ", WebSettings.Counts)}], contrast 0.025–0.2, slice 0–1 and depth 0.02–1.");
@@ -130,7 +144,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         }
         else if (mode != "cloud") throw new ArgumentException("Choose --mode cloud or --mode web.");
         else if (args.Contains("--layout") || args.Contains("--resolution") || args.Contains("--mesh")
-            || args.Contains("--slice-mode") || pauseAtOne)
+            || args.Contains("--slice-mode") || args.Contains("--radius") || args.Contains("--field") || pauseAtOne)
             throw new ArgumentException("Web initialization and expansion options require --mode web.");
         if (fast && (theta != null || solver != "tree")) throw new ArgumentException("Use --fast with tree gravity and no --theta override.");
         // Keep a separate small cloud ready when the initial mode is web.
@@ -154,7 +168,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         return new(new(n, seed, preset, solver, opening, epsilon, step, workers),
             w, h, backend, hud ?? steps.Length == 0, paused, color, exposure,
             steps, actions.OrderBy(a => a.Step).ToArray(), output, benchmark, theta, dt, particleSize, fullscreen,
-            compute == "gpu", profile, compare, web, slice, depth, fast, pauseAtOne, sliceMode == "follow");
+            compute == "gpu", profile, compare, web, slice, depth, fast, pauseAtOne, view, radius);
     }
 
     public static double DefaultStep(string preset) => preset == "cold" ? 1.0/2048 : 1.0/512;

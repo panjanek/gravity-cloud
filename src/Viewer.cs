@@ -14,7 +14,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     Snapshot previous = new(0);
     Playback? playback;
     WebMesh? web;
-    WebSettings webSettings = options.Web ?? new(1_000_000, options.Model.Seed);
+    WebSettings webSettings = options.Web ?? new(WebSettings.DefaultCount, options.Model.Seed);
     readonly WebPlayback webClock = new() { Paused = options.Paused, PauseAtOne = options.PauseAtOne };
     readonly WebProfile? webProfile = options.Web != null && options.ProfileSteps > 0 ? new() : null;
     bool useGpu = options.UseGpu, cloudPaused = options.Paused;
@@ -119,7 +119,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     void RefreshPanel(double now) =>
         panel.Refresh(new(model, state.Stats, Paused, fullscreen, playback?.Tree?.Accelerator != null, Speed, color,
             particleSize, exposure, fps, rate, now < messageUntil ? message : "",
-            web?.Settings, web?.Step ?? 0, camera.Slice, depth, webClock.Target, webClock.PauseAtOne, camera.FollowView), now);
+            web?.Settings, web?.Step ?? 0, camera.Slice, depth, webClock.Target, webClock.PauseAtOne, camera.View, camera.Radius), now);
 
     void DrawWeb(WebMesh mesh, double now)
     {
@@ -360,7 +360,12 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 int size = WebSettings.Meshes[(int)value];
                 if (webSettings.Mesh != size) StartWeb(webSettings with { Mesh = size });
                 break;
-            case Control.SliceMode: camera.SetFollowView(value == 1); break;
+            case Control.Field:
+                int field = WebSettings.Fields[(int)value];
+                if (webSettings.Field != field) StartWeb(webSettings with { Field = field });
+                break;
+            case Control.SliceMode: camera.SetView((WebView)value); break;
+            case Control.Radius: camera.Radius = (float)value; break;
             case Control.AtOne:
                 webClock.PauseAtOne = value == 0;
                 break;
@@ -426,7 +431,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             StopCloud();
             renderer.SetWebPacing(true);
             panel.ModeChanged();
-            camera = Camera.Web(options.Slice, options.FollowView);
+            camera = Camera.Web(options.Slice, options.View, options.Radius);
             state = previous = new(0);
         }
         webClock.Play(webClock.Paused && web?.Step != webSettings.Resolution);

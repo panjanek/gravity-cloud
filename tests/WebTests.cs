@@ -12,15 +12,17 @@ public class WebTests
     {
         Assert.That(Options.Parse([]).Web, Is.Null);
         var web = Options.Parse(["--mode", "web", "--seed", "71"]);
-        Assert.That(web.Web, Is.EqualTo(new WebSettings(1_000_000, 71)));
+        Assert.That(web.Web, Is.EqualTo(new WebSettings(WebSettings.DefaultCount, 71)));
         Assert.That(web.Model.N, Is.EqualTo(16384));
         Assert.That(Options.Parse(["--mode", "web", "--n", "2097152", "--capture-steps", "0,512"]).Web!.Count,
             Is.EqualTo(2097152));
         Assert.That(web.Web!.Glass, Is.True);
-        Assert.That(web.FollowView, Is.False);
-        var fine = Options.Parse(["--mode", "web", "--n", "8000000", "--mesh", "256", "--slice-mode", "follow"]);
-        Assert.That(fine.FollowView, Is.True);
+        Assert.That(web.View, Is.EqualTo(WebView.Volume));
+        Assert.That(Options.Parse(["--mode", "web", "--depth", "0.3"]).View, Is.EqualTo(WebView.Fixed));
+        var fine = Options.Parse(["--mode", "web", "--n", "8000000", "--mesh", "256", "--field", "256", "--slice-mode", "follow"]);
+        Assert.That(fine.View, Is.EqualTo(WebView.Follow));
         Assert.That(fine.Web!.Mesh, Is.EqualTo(256));
+        Assert.That(fine.Web.Field, Is.EqualTo(256));
         Assert.That(fine.Web.Count, Is.EqualTo(8000000));
         Assert.That(Options.Parse(["--mode", "web", "--n", "4096000"]).Web!.Count, Is.EqualTo(4096000));
         Assert.Throws<ArgumentException>(() => Options.Parse(["--mesh", "256"]));
@@ -32,7 +34,8 @@ public class WebTests
         Assert.That(lattice.Steps.Last(), Is.EqualTo(1200));
         Assert.That(Options.Parse(["--mode", "web", "--profile-steps", "704"]).ProfileSteps, Is.EqualTo(704));
         foreach (var args in new[] { "--compute cpu", "--fast", "--resolution 999", "--layout noise",
-            "--depth 0", "--slice 1.1", "--contrast NaN", "--n 100", "--compare-steps 0", "--mesh 96", "--slice-mode bad" })
+            "--depth 0", "--slice 1.1", "--contrast NaN", "--n 100", "--compare-steps 0", "--mesh 96", "--slice-mode bad",
+            "--radius 0", "--radius NaN", "--radius 3", "--field 96" })
             Assert.Throws<ArgumentException>(() => Options.Parse(("--mode web " + args).Split(' ')));
     }
 
@@ -57,7 +60,7 @@ public class WebTests
     [TestCase(true)]
     public void WebPanningAndZoomKeepTheCursorAnchorOnTheSlice(bool follow)
     {
-        var camera = Camera.Web(followView: follow);
+        var camera = Camera.Web(view: follow ? WebView.Follow : WebView.Fixed);
         Vector3 normal = camera.Forward;
         Vector3 center = camera.Pivot;
         const float aspect = 1.6f;
@@ -75,9 +78,9 @@ public class WebTests
         if (!follow) Assert.That(camera.PlaneOffset, Is.EqualTo(Vector3.Dot(center - anchor, normal)).Within(1e-6));
         camera.SetSlice(0.75f);
         Assert.That(Vector3.Distance(anchor + 0.25f * camera.SliceNormal, camera.Pivot), Is.LessThan(1e-6));
-        camera.SetFollowView(true);
+        camera.SetView(WebView.Follow);
         Vector3 locked = camera.Forward;
-        camera.SetFollowView(false);
+        camera.SetView(WebView.Fixed);
         camera.Apply(new(0, "orbit", Dx: -0.07f), aspect, []);
         Assert.That(camera.SliceNormal, Is.EqualTo(locked));
         Assert.That(camera.PlaneOffset, Is.Zero);
@@ -160,12 +163,35 @@ public class WebTests
             Vector3 p = new(x[i].X, x[i].Y, x[i].Z);
             Assert.That(Vector3.Min(p, Vector3.Zero), Is.EqualTo(Vector3.Zero));
             Assert.That(Math.Max(p.X, Math.Max(p.Y, p.Z)), Is.LessThan(config.Mesh));
-            Vector3 q = 2 * new Vector3(i % 64, (i / 64) % 64, i / 4096) + Vector3.One;
+            Vector3 q = (new Vector3(i % 64, (i / 64) % 64, i / 4096) + new Vector3(0.5f)) * (config.Mesh / 64f);
             Vector3 displacement = p - q;
             displacement -= Vector3.Round(displacement / config.Mesh) * config.Mesh;
             Vector4 v = x[i + config.Count];
             Assert.That(Vector4.Distance(v, new Vector4(displacement * stagger, 0)), Is.LessThan(2e-5));
         }
+    }
+
+    [TestCase(64)]
+    [TestCase(128)]
+    [TestCase(256, Explicit = true)]
+    public void InitialFieldPreservesLargeScalePhasesAndAddsShortWaves(int size)
+    {
+        // Project displacement along X onto one Fourier mode, averaging Y and Z.
+        static Complex Mode(Vector3[] d, int n, int k)
+        {
+            double[] line = new double[n];
+            for (int i = 0; i < d.Length; i++) line[i % n] += d[i].X;
+            Complex sum = 0;
+            for (int x = 0; x < n; x++)
+                sum += line[x] * Complex.FromPolarCoordinates(1, -Math.Tau * k * x / n);
+            return sum / d.Length;
+        }
+        var reference = WebSeed.Field(0.115, 42, 64);
+        var field = WebSeed.Field(0.115, 42, size);
+        Assert.That(Mode(field, size, 4).Phase, Is.EqualTo(Mode(reference, 64, 4).Phase).Within(1e-5));
+        Assert.That(Mode(field, size, 0).Magnitude, Is.LessThan(1e-9));
+        Assert.That(Mode(field, size, size / 4).Magnitude, Is.GreaterThan(1e-9));
+        Assert.That(Mode(field, size, size / 2 - 1).Magnitude, Is.LessThan(1e-9));
     }
 
     [TestCase(128)]
@@ -176,7 +202,7 @@ public class WebTests
         Renderer.Check(SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO));
         try
         {
-            const int m = WebSettings.DefaultMesh, n = m * m * m;
+            const int m = WebSettings.GlassMesh, n = m * m * m;
             string backend = Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto";
             var options = Options.Parse(["--mode", "web", "--n", n.ToString(), "--resolution", "256",
                 "--size", "345x233", "--backend", backend, "--mesh", mesh.ToString()]);
@@ -248,7 +274,7 @@ public class WebTests
                 "--size", "480x300", "--backend", backend]);
             using var renderer = new Renderer(null, options);
             using var web = renderer.CreateWeb(options.Web!);
-            var camera = Camera.Web();
+            var camera = Camera.Web(view: WebView.Fixed);
             Vector3 delta = 0.55f * camera.Right;
             Vector3 wrapped = camera.Pivot + delta - Vector3.UnitX;
             Assert.That(wrapped.X, Is.InRange(0f, 0.1f));
@@ -265,8 +291,23 @@ public class WebTests
             Assert.That(KnotBrightness(), Is.GreaterThan(200));
             camera.Apply(new(0, "orbit", Dx: 0.16f), 1.6f, []);
             Assert.That(KnotBrightness(), Is.GreaterThan(200));
-            camera.SetFollowView(true);
+            camera.SetView(WebView.Follow);
             Assert.That(KnotBrightness(), Is.LessThan(20));
+            camera.SetView(WebView.Volume);
+            Assert.That(KnotBrightness(), Is.GreaterThan(200));
+
+            // A second knot lies behind the old slice, across the Z seam.
+            // It should project both head on and after a quarter turn.
+            camera.Apply(new(0, "home"), 1.6f, []);
+            delta = 0.54f * camera.Forward + 0.1f * camera.Right;
+            wrapped = camera.Pivot + delta + Vector3.UnitZ;
+            Assert.That(wrapped.Z, Is.InRange(0.9f, 1f));
+            Array.Fill(seed, new Vector4(wrapped * web.Settings.Mesh, 1), 0, web.Settings.Count);
+            web.Initialize(seed);
+            Assert.That(KnotBrightness(), Is.GreaterThan(200));
+            for (int i = 0; i < 3; i++)
+                camera.Apply(new(0, "orbit", Dx: 0.15625f), 1.6f, []);
+            Assert.That(KnotBrightness(), Is.GreaterThan(200));
         }
         finally { File.Delete(path); SDL_Quit(); }
     }

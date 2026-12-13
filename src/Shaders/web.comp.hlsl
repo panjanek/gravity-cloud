@@ -15,11 +15,11 @@ cbuffer Uniforms : register(b0, space2) {
     uint count, axis;
     float dt, decay;
 #if defined(project) || defined(shade)
-    float4 center; // xyz in box units, w = half slice thickness
+    float4 center; // xyz in box units, w = sphere radius or half slice thickness
     float4 right;  // xy basis scaled to pixels per unit
     float4 down;
     float4 normal; // fixed or camera-aligned plane, w = signed offset from pivot
-    float4 extent; // half bounds of visible slab, w = in-plane radius (0 for view slice)
+    float4 extent; // half bounds, w < 0 for sphere, 0 for follow, > 0 for fixed disk
     uint width, height;
     float densityScale, exposure;
 #else
@@ -187,7 +187,7 @@ void project(uint i : SV_DispatchThreadID) {
     for (int y = lo.y; y <= hi.y; y++)
     for (int x = lo.x; x <= hi.x; x++) {
         float3 delta = pos + float3(x,y,z);
-        float depth = abs(dot(delta, normal.xyz));
+        float depth = extent.w < 0 ? length(delta) : abs(dot(delta, normal.xyz));
         if (depth >= center.w) continue;
         float weightZ = 1 - smoothstep(0.7 * center.w, center.w, depth);
         if (extent.w > 0) {

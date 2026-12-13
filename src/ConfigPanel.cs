@@ -230,11 +230,13 @@ partial class ConfigWindow
             double contrast = pressed.Id == Control.Contrast ? preview ?? settings.Contrast : settings.Contrast;
             Text("Gravity mesh", 24, 372, 15, Ink);
             Choices(Control.Mesh, 153, 350, ["128³", "256³"], Array.IndexOf(WebSettings.Meshes, settings.Mesh));
-            Slider(Control.Contrast, 407, "Initial contrast", $"{contrast:0.000}", new(contrast, 0.025, 0.2, 35, true));
-            Text("Steps to a = 1", 24, 443, 14, Ink);
-            Choices(Control.Resolution, 129, 421, ["256", "512", "1024", "2048"], Array.IndexOf(WebSettings.Resolutions, settings.Resolution));
-            Text("At a = 1", 24, 484, 15, Amber);
-            Choices(Control.AtOne, 129, 462, ["Pause", "Continue"], s.PauseAtOne ? 0 : 1);
+            Text("Initial field", 24, 411, 15, Ink);
+            Choices(Control.Field, 153, 389, ["64³", "128³", "256³"], Array.IndexOf(WebSettings.Fields, settings.Field));
+            Slider(Control.Contrast, 445, "Initial contrast", $"{contrast:0.000}", new(contrast, 0.025, 0.2, 35, true));
+            Text("Steps to a = 1", 24, 479, 14, Ink);
+            Choices(Control.Resolution, 129, 457, ["256", "512", "1024", "2048"], Array.IndexOf(WebSettings.Resolutions, settings.Resolution));
+            Text("At a = 1", 24, 518, 15, Amber);
+            Choices(Control.AtOne, 129, 496, ["Pause", "Continue"], s.PauseAtOne ? 0 : 1);
             if (referenceStep != settings.Resolution || (s.WebStep == 0 && s.Seeking == null))
             {
                 referenceStep = settings.Resolution;
@@ -243,25 +245,33 @@ partial class ConfigWindow
             if (pressed.Id != Control.Progress)
                 while (timelineEnd < Math.Max(s.WebStep, s.Seeking ?? 0)) timelineEnd *= 2;
             long step = pressed.Id == Control.Progress ? (long)(preview ?? s.WebStep) : s.Seeking ?? s.WebStep;
-            Slider(Control.Progress, 517, "Expansion", $"Step {step:N0}", new(step, 0, timelineEnd, timelineEnd, true));
-            Slider(Control.Speed, 571, "Playback speed", $"{s.Speed:0.###}×", new(s.Speed, -3, 2, 5));
-            Rule(585);
-            Text("Slice plane", 24, 616, 15, Ink);
-            Choices(Control.SliceMode, 153, 594, ["Fixed", "Follow view"], s.FollowView ? 1 : 0);
-            Slider(Control.Slice, 653, "Slice center", $"{100*s.Slice:0}%", new(s.Slice, 0, 1, 100, true));
-            Slider(Control.Depth, 685, "Slice thickness", $"{100*s.Depth:0}%", new(s.Depth, 0.02, 1, 98, true));
-            Slider(Control.Exposure, 717, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
-            Rule(733);
-            Text($"GPU  ·  {settings.Mesh}³ mesh", 24, 757, 13, Muted);
-            SKColor[] ramp = [new(10, 21, 46), new(26, 54, 105), new(52, 110, 178), new(107, 163, 209),
-                new(205, 198, 180), new(255, 216, 145), new(255, 251, 237)];
-            Text("Low", 168, 757, 12, Muted);
-            for (int i = 0; i < ramp.Length; i++)
+            Slider(Control.Progress, 550, "Expansion", $"Step {step:N0}", new(step, 0, timelineEnd, timelineEnd, true));
+            Slider(Control.Speed, 604, "Playback speed", $"{s.Speed:0.###}×", new(s.Speed, -3, 2, 5));
+            Rule(619);
+            Text("View", 24, 650, 15, Ink);
+            Choices(Control.SliceMode, 99, 628, ["Volume", "Fixed", "Follow"], (int)s.View);
+            if (s.View == WebView.Volume)
             {
-                Fill(ramp[i]);
-                c.DrawRect(200 + 19*i, 748, 19, 8, paint);
+                Slider(Control.Radius, 685, "Volume radius", $"{100*s.Radius:0}%", new(s.Radius, 0.1, 1.25, 115, true));
+                Slider(Control.Exposure, 717, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
+                Rule(733);
+                Text($"GPU  ·  {settings.Mesh}³ mesh", 24, 757, 13, Muted);
+                SKColor[] ramp = [new(10, 21, 46), new(26, 54, 105), new(52, 110, 178), new(107, 163, 209),
+                    new(205, 198, 180), new(255, 216, 145), new(255, 251, 237)];
+                Text("Low", 168, 757, 12, Muted);
+                for (int i = 0; i < ramp.Length; i++)
+                {
+                    Fill(ramp[i]);
+                    c.DrawRect(200 + 19*i, 748, 19, 8, paint);
+                }
+                Right("High", 757, Muted, 12);
             }
-            Right("High", 757, Muted, 12);
+            else
+            {
+                Slider(Control.Slice, 685, "Slice center", $"{100*s.Slice:0}%", new(s.Slice, 0, 1, 100, true));
+                Slider(Control.Depth, 717, "Slice thickness", $"{100*s.Depth:0}%", new(s.Depth, 0.02, 1, 98, true));
+                Slider(Control.Exposure, 749, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
+            }
         }
         else
         {
@@ -298,7 +308,9 @@ partial class ConfigWindow
             Control.Resolution => "More steps slow expansion and refine integration.",
             Control.AtOne => "Choose whether to pause at the gold tick.",
             Control.Mesh => "256³ resolves finer structure. Changing restarts.",
-            Control.SliceMode => "Fix the slice in space or turn it with the camera.",
+            Control.Field => "Initial density grid. Changing it restarts the run.",
+            Control.SliceMode => "Full volume, fixed slice or camera-aligned slice.",
+            Control.Radius => "Equal viewing radius along every axis.",
             Control.Slice => "Move the slice along its normal.",
             Control.Depth => "Fraction of the box included in the projection.",
             Control.Theta or Control.Quality => "Larger θ is faster. Prefer 0.3 for At rest.",

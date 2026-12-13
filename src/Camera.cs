@@ -1,6 +1,10 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 
 namespace GravityCloud;
+
+[JsonConverter(typeof(JsonStringEnumConverter<WebView>))]
+enum WebView { Volume, Fixed, Follow }
 
 record CameraAction(int Step, string Action, float X = 0.5f, float Y = 0.5f, float Dx = 0, float Dy = 0, float Amount = 0);
 
@@ -18,14 +22,16 @@ sealed class Camera
     public bool Orthographic { get; private init; }
     public float ViewHeight => Distance / Focal;
     public float Slice { get; private set; } = 0.5f;
-    public bool FollowView { get; private set; }
+    public const float DefaultRadius = 0.8f;
+    public WebView View { get; private set; }
+    public float Radius { get; set; } = DefaultRadius;
     Vector3 lockedNormal, planeOrigin;
-    public Vector3 SliceNormal => FollowView ? Forward : lockedNormal;
-    public float PlaneOffset => FollowView ? 0 : Vector3.Dot(planeOrigin - Pivot, lockedNormal);
+    public Vector3 SliceNormal => View == WebView.Follow ? Forward : lockedNormal;
+    public float PlaneOffset => View == WebView.Fixed ? Vector3.Dot(planeOrigin - Pivot, lockedNormal) : 0;
 
-    public static Camera Web(float slice = 0.5f, bool followView = false)
+    public static Camera Web(float slice = 0.5f, WebView view = WebView.Volume, float radius = DefaultRadius)
     {
-        var camera = new Camera { Orthographic = true, FollowView = followView };
+        var camera = new Camera { Orthographic = true, View = view, Radius = radius };
         camera.ResetSlice();
         camera.SetSlice(slice);
         return camera;
@@ -46,11 +52,11 @@ sealed class Camera
         planeOrigin = Pivot;
     }
 
-    public void SetFollowView(bool follow)
+    public void SetView(WebView view)
     {
-        if (FollowView == follow) return;
-        FollowView = follow;
-        if (!follow) LockPlane();
+        if (View == view) return;
+        View = view;
+        if (view == WebView.Fixed) LockPlane();
     }
 
     public void SetSlice(float value)

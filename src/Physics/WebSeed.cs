@@ -3,11 +3,14 @@ using System.Numerics;
 namespace GravityCloud;
 
 sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.DefaultContrast,
-                          int Resolution = 512, bool Glass = true, int Mesh = WebSettings.DefaultMesh)
+                          int Resolution = 512, bool Glass = true, int Mesh = WebSettings.DefaultMesh,
+                          int Field = WebSettings.DefaultField)
 {
-    public const double DefaultContrast = 0.115;
-    public const int DefaultMesh = 128;
-    public static readonly int[] Meshes = [DefaultMesh, 256];
+    public const double DefaultContrast = 0.165;
+    public const int DefaultCount = 8_000_000, DefaultField = 128, DefaultMesh = 256;
+    public const int GlassMesh = 128;
+    public static readonly int[] Meshes = [128, 256];
+    public static readonly int[] Fields = [64, 128, 256];
     // Exact cubes keep the regular lattice available at every count.
     public static readonly int[] Counts = [262144, 1000000, 2097152, 4096000, 8000000];
     public static readonly int[] Resolutions = [256, 512, 1024, 2048];
@@ -28,76 +31,138 @@ sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.Def
 
 static class WebSeed
 {
-    // A Gaussian density field on a fixed 64^3 lattice. Positions and velocities
-    // use one longitudinal displacement field (growing mode of an EdS universe).
-    const int L = 64, N = L * L * L;
-    static int Id(int x, int y, int z) => (x & (L - 1)) + L * ((y & (L - 1)) + L * (z & (L - 1)));
-    static int Freq(int i) => i < L / 2 ? i : i - L;
+    // Each resolution inherits the phases of all modes inside the previous
+    // cutoff. Compare the same filaments as shorter waves are introduced.
+    static int Id(int x, int y, int z, int size) =>
+        (x & (size - 1)) + size * ((y & (size - 1)) + size * (z & (size - 1)));
+    static int Freq(int i, int size) => i < size / 2 ? i : i - size;
 
-    static void FFT(Complex[] data, bool inverse)
+    static void FFT(Complex[] data, int size, bool inverse)
     {
-        var line = new Complex[L];
-        for (int s = 1; s < N; s *= L)
+        // The large initial grids are built once on the CPU. Reuse twiddles
+        // across independent rows and keep each worker's scratch line local.
+        var reversed = new int[size];
+        var roots = new Complex[size];
+        for (int i = 1; i < size; i++)
+            reversed[i] = (reversed[i >> 1] >> 1) | ((i & 1) * (size >> 1));
+        for (int len = 1; len < size; len *= 2)
         {
-            for (int row = 0; row < L * L; row++)
+            Complex twiddle = Complex.FromPolarCoordinates(1, (inverse ? 1 : -1) * Math.PI / len);
+            roots[len] = Complex.One;
+            for (int k = 1; k < len; k++) roots[len + k] = roots[len + k - 1] * twiddle;
+        }
+        foreach (int stride in new[] { 1, size, size * size })
+        {
+            Parallel.For(0, size, block =>
             {
-                int offset = row % s + (row / s) * s * L;
-                for (int i = 0, j = 0; i < L; i++)
+                var line = new Complex[size];
+                for (int row = block * size; row < (block + 1) * size; row++)
                 {
-                    line[j] = data[offset + i * s];
-                    int b = L / 2;
-                    while (b > 0 && (b & j) != 0)
+                    int offset = row % stride + (row / stride) * stride * size;
+                    for (int i = 0; i < size; i++)
+                        line[reversed[i]] = data[offset + i * stride];
+                    for (int len = 1; len < size; len *= 2)
                     {
-                        j ^= b;
-                        b >>= 1;
-                    }
-                    j |= b;
-                }
-                for (int len = 1; len < L; len *= 2)
-                {
-                    Complex twiddle = Complex.FromPolarCoordinates(1, (inverse ? 1 : -1) * Math.PI / len);
-                    for (int i = 0; i < L; i += len * 2)
-                    {
-                        Complex w = 1;
+                        for (int i = 0; i < size; i += len * 2)
                         for (int k = 0; k < len; k++)
                         {
-                            var left = line[i + k];
-                            var right = line[i + k + len] * w;
+                            Complex left = line[i + k];
+                            Complex right = line[i + k + len] * roots[len + k];
                             line[i + k] = left + right;
                             line[i + k + len] = left - right;
-                            w *= twiddle;
                         }
                     }
+                    for (int i = 0; i < size; i++)
+                        data[offset + i * stride] = inverse ? line[i] / size : line[i];
                 }
-                for (int i = 0; i < L; i++) data[offset + i * s] = inverse ? line[i] / L : line[i];
-            }
+            });
         }
     }
 
-    static Vector3[] Field(double rms, int seed)
+    static Complex[] Noise(int size, int seed)
     {
-        var random = new Random(seed);
-        Complex[] d = new Complex[N], work = new Complex[N];
-        for (int i = 0; i < N; i++) d[i] = Math.Sqrt(-2 * Math.Log(1 - random.NextDouble())) * Math.Cos(Math.Tau * random.NextDouble());
-        FFT(d, false);
-        double total = 0;
-        var wave = new Vector3[N];
-        for (int i = 0; i < N; i++)
+        // Keep the original 64³ realization exactly. Higher-frequency shells
+        // use independent streams. A real input gives conjugate-symmetric modes.
+        int half = size / 2;
+        Complex[]? coarse = size == 64 ? null : Noise(half, seed);
+        var data = new Complex[size * size * size];
+        var random = new Random(size == 64 ? seed : seed ^ (size << 20));
+        void Fill(Random source, int start, int end)
         {
-            wave[i] = new(Freq(i % L), Freq((i / L) % L), Freq(i / (L * L)));
-            double k2 = wave[i].LengthSquared();
-            // Illustrative red spectrum with turnover and Gaussian high-k cutoff.
-            d[i] *= k2 >= 31 * 31 ? 0 : Math.Sqrt(Math.Sqrt(k2) * Math.Pow(1 + k2 / 16, -1.65) * Math.Exp(-k2 / 324));
-            total += d[i].Magnitude * d[i].Magnitude;
+            for (int i = start; i < end; i++)
+                data[i] = Math.Sqrt(-2 * Math.Log(1 - source.NextDouble())) * Math.Cos(Math.Tau * source.NextDouble());
         }
-        double scale = rms * N / Math.Sqrt(total);
-        var displacement = new Vector3[N];
-        for (int axis = 0; axis < 3; axis++)
+        if (coarse == null) Fill(random, 0, data.Length);
+        else
         {
-            work[0] = 0;
-            for (int i = 1; i < N; i++) work[i] = Complex.ImaginaryOne * d[i] * scale * wave[i][axis] / (Math.Tau * wave[i].LengthSquared());
-            FFT(work, true);
-            for (int i = 0; i < N; i++) displacement[i][axis] = (float)work[i].Real;
+            int[] seeds = Enumerable.Range(0, size).Select(_ => random.Next()).ToArray();
+            Parallel.For(0, size, z => Fill(new Random(seeds[z]), z * size * size, (z + 1) * size * size));
+        }
+        FFT(data, size, false);
+        if (coarse == null) return data;
+
+        // A white-noise FFT has RMS amplitude sqrt(number of grid sites).
+        // Correct for the eightfold increase before applying the power spectrum.
+        double gain = Math.Sqrt(8);
+        int cutoff = half / 2 - 1;
+        Parallel.For(0, half, z =>
+        {
+            int kz = Freq(z, half);
+            for (int y = 0; y < half; y++)
+            for (int x = 0; x < half; x++)
+            {
+                int kx = Freq(x, half), ky = Freq(y, half);
+                if (kx * kx + ky * ky + kz * kz < cutoff * cutoff)
+                    data[Id(kx, ky, kz, size)] = coarse[Id(x, y, z, half)] * gain;
+            }
+        });
+        return data;
+    }
+
+    internal static Vector3[] Field(double rms, int seed, int size)
+    {
+        if (!WebSettings.Fields.Contains(size)) throw new ArgumentOutOfRangeException(nameof(size));
+        int count = size * size * size;
+        var displacement = new Vector3[count];
+        if (rms == 0) return displacement;
+        Complex[] modes = Noise(size, seed);
+        // Keep the turnover at k=4 in box units. Extend the high-frequency
+        // rolloff with resolution. The total density RMS remains user-controlled.
+        int cutoff = size / 2 - 1;
+        double rolloff = 18.0 * size / 64;
+        var powers = new double[size];
+        Parallel.For(0, size, z =>
+        {
+            double power = 0;
+            int kz = Freq(z, size);
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                int kx = Freq(x, size), ky = Freq(y, size);
+                double k2 = kx * kx + ky * ky + kz * kz;
+                int i = x + size * (y + size * z);
+                if (k2 == 0 || k2 >= cutoff * cutoff) { modes[i] = 0; continue; }
+                Complex d = modes[i] * Math.Sqrt(Math.Sqrt(k2) * Math.Pow(1 + k2 / 16, -1.65) * Math.Exp(-k2 / (rolloff * rolloff)));
+                power += d.Real * d.Real + d.Imaginary * d.Imaginary;
+                modes[i] = Complex.ImaginaryOne * d / (Math.Tau * k2);
+            }
+            powers[z] = power;
+        });
+        double scale = rms * count / Math.Sqrt(powers.Sum());
+        var work = new Complex[count];
+        for (int axis = 0, stride = 1; axis < 3; axis++, stride *= size)
+        {
+            Parallel.For(0, size, z =>
+            {
+                for (int i = z * size * size; i < (z + 1) * size * size; i++)
+                    work[i] = modes[i] * (scale * Freq((i / stride) % size, size));
+            });
+            FFT(work, size, true);
+            Parallel.For(0, size, z =>
+            {
+                for (int i = z * size * size; i < (z + 1) * size * size; i++)
+                    displacement[i][axis] = (float)work[i].Real;
+            });
         }
         return displacement;
     }
@@ -106,13 +171,13 @@ static class WebSeed
     // Bins only affect ordering. Coordinates stay continuous and periodic.
     internal static Vector3[] OrderGlass(ReadOnlySpan<Vector4> points)
     {
-        const int bins = 32, width = WebSettings.DefaultMesh / bins;
+        const int bins = 32, width = WebSettings.GlassMesh / bins;
         static int Bin(Vector4 p) => (int)p.X / width + bins * ((int)p.Y / width + bins * ((int)p.Z / width));
         int[] offsets = new int[bins * bins * bins + 1];
         foreach (var p in points) offsets[Bin(p) + 1]++;
         for (int i = 1; i < offsets.Length; i++) offsets[i] += offsets[i - 1];
         var sorted = new Vector3[points.Length];
-        foreach (var p in points) sorted[offsets[Bin(p)]++] = new Vector3(p.X, p.Y, p.Z) / WebSettings.DefaultMesh;
+        foreach (var p in points) sorted[offsets[Bin(p)]++] = new Vector3(p.X, p.Y, p.Z) / WebSettings.GlassMesh;
         return sorted;
     }
 
@@ -123,7 +188,8 @@ static class WebSeed
         int n = settings.Count, side = (int)Math.Round(Math.Cbrt(n));
         if (settings.Glass ? glass?.Length != n : glass != null || side * side * side != n)
             throw new ArgumentException("Initial particle layout does not match the web settings.");
-        var field = Field(settings.Contrast, settings.Seed);
+        int size = settings.Field;
+        var field = Field(settings.Contrast, settings.Seed, size);
         var bodies = new Vector4[2 * n];
         int mesh = settings.Mesh;
         float velocityScale = mesh * (float)Math.Exp(-settings.StepSize / 2);
@@ -132,11 +198,11 @@ static class WebSeed
             for (int i = layer * side * side; i < (layer + 1) * side * side; i++)
             {
                 var q = glass?[i] ?? new Vector3(i % side + 0.5f, (i / side) % side + 0.5f, layer + 0.5f) / side;
-                Vector3 a = q * L;
+                Vector3 a = q * size;
                 int x = (int)a.X, y = (int)a.Y, z = (int)a.Z;
                 Vector3 Plane(int k) => Vector3.Lerp(
-                    Vector3.Lerp(field[Id(x, y, k)], field[Id(x + 1, y, k)], a.X - x),
-                    Vector3.Lerp(field[Id(x, y + 1, k)], field[Id(x + 1, y + 1, k)], a.X - x), a.Y - y);
+                    Vector3.Lerp(field[Id(x, y, k, size)], field[Id(x + 1, y, k, size)], a.X - x),
+                    Vector3.Lerp(field[Id(x, y + 1, k, size)], field[Id(x + 1, y + 1, k, size)], a.X - x), a.Y - y);
                 var displacement = Vector3.Lerp(Plane(z), Plane(z + 1), a.Z - z);
                 var pos = q + displacement;
                 pos -= new Vector3(MathF.Floor(pos.X), MathF.Floor(pos.Y), MathF.Floor(pos.Z));

@@ -56,7 +56,7 @@ unsafe sealed class WebMesh : IDisposable
             {
                 // Use the same normalized glass at both resolutions, so changing
                 // the force grid leaves the starting positions and velocities intact.
-                SetMesh(WebSettings.DefaultMesh, format);
+                SetMesh(WebSettings.GlassMesh, format);
                 glass = CreateGlass();
                 glassCache.Add(settings.Count, glass);
             }
@@ -293,7 +293,14 @@ unsafe sealed class WebMesh : IDisposable
         Vector2 halfView = new Vector2(width + 2, height + 2) / (2 * pixels);
         float radius = 0, halfDepth = depth / 2;
         Vector3 extent = Vector3.Abs(camera.Right) * halfView.X + Vector3.Abs(camera.Up) * halfView.Y;
-        if (camera.FollowView) extent += Vector3.Abs(camera.Forward) * halfDepth;
+        if (camera.View == WebView.Volume)
+        {
+            // Every direction has the same support, independent of orbit. Clip the
+            // work to the visible prism, keeping the sphere centered on the pivot.
+            halfDepth = camera.Radius;
+            extent = Vector3.Min(new Vector3(halfDepth), extent + Vector3.Abs(camera.Forward) * halfDepth);
+        }
+        else if (camera.View == WebView.Follow) extent += Vector3.Abs(camera.Forward) * halfDepth;
         else
         {
             // A periodic plane seen edge-on has infinitely many projected copies.
@@ -309,8 +316,8 @@ unsafe sealed class WebMesh : IDisposable
                     + Vector3.Abs((normal - camera.Forward * Vector3.Dot(normal, camera.Forward)) * offset);
             extent = Vector3.Min(extent, disk);
         }
-        // The depth taper integrates to 0.85 of the slab. The shader returns 1/1024 units.
-        float densityScale = pixels * pixels / (1024 * (float)Count * 0.85f * depth);
+        // The tapered center line integrates to 85% of the diameter or slab depth.
+        float densityScale = pixels * pixels / (1024 * (float)Count * 1.7f * halfDepth);
         Parameters p = new()
         {
             Count = Count,
@@ -318,7 +325,7 @@ unsafe sealed class WebMesh : IDisposable
             Right = new(camera.Right * pixels, 0),
             Down = new(-camera.Up * pixels, 0),
             Normal = new(normal, offset),
-            Extent = new(extent, radius),
+            Extent = new(extent, camera.View == WebView.Volume ? -1 : radius),
             Width = width,
             Height = height,
             DensityScale = densityScale,
