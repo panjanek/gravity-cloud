@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Diagnostics;
 using System.Text;
 using static SDL.SDL3;
 
@@ -18,6 +19,29 @@ unsafe class Program
     static void Check(bool ok)
     {
         if (!ok) throw new InvalidOperationException(SDL_GetError());
+    }
+
+    // ShaderCross targets Vulkan 1.0, which cannot express subgroup votes. Compile
+    // the optional Direct3D wave variant directly with the Windows SDK compiler.
+    static void CompileWaveShader(string path, string output)
+    {
+        var dxc = Environment.GetEnvironmentVariable("DXC_PATH");
+        if (string.IsNullOrEmpty(dxc))
+        {
+            string kits = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+                "Windows Kits", "10", "bin");
+            if (Directory.Exists(kits))
+                dxc = Directory.EnumerateDirectories(kits).OrderDescending()
+                    .Select(dir => Path.Combine(dir, "x64", "dxc.exe")).FirstOrDefault(File.Exists);
+        }
+        var args = new ProcessStartInfo(dxc ?? "dxc.exe")
+        {
+            UseShellExecute = false,
+            ArgumentList = { "-T", "cs_6_0", "-E", "main", "-O3", "-D", "WAVE_WALK=1", path, "-Fo", output }
+        };
+        using var compiler = Process.Start(args) ?? throw new InvalidOperationException("Set DXC_PATH to dxc.exe");
+        compiler.WaitForExit();
+        if (compiler.ExitCode != 0) throw new InvalidOperationException("Wave shader compilation failed");
     }
 
     static void Main()
@@ -53,6 +77,7 @@ unsafe class Program
                 Check(dxil != null);
                 File.WriteAllBytes(output + ".dxil", new ReadOnlySpan<byte>(dxil, (int)size));
                 SDL_free((nint)dxil);
+                if (name == "walk.comp") CompileWaveShader(path, output + ".wave.dxil");
             }
         }
         SDL_ShaderCross_Quit();

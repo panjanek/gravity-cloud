@@ -31,7 +31,7 @@ sealed class LiveProfile(int target)
 
     double Milliseconds(long tick) => Stopwatch.GetElapsedTime(start, tick).TotalMilliseconds;
 
-    public void Save(Options options, string backend)
+    public void Save(Options options, string backend, GpuWalk? gpu)
     {
         var frameMs = frames.Select(Milliseconds).ToArray();
         var peak = samples.MinBy(s => s.Potential);
@@ -56,7 +56,7 @@ sealed class LiveProfile(int target)
         int left = Math.Clamp(peak.Step - window / 2, 0, Target - window);
         var summary = new
         {
-            options.Model, compute = options.UseGpu ? "gpu" : "cpu", backend, size.Width, size.Height,
+            options.Model, compute = options.UseGpu ? "gpu" : "cpu", backend, gpu?.Traversal, size.Width, size.Height,
             peakStep = peak.Step, peak.Potential, maxEnergyDrift = samples.Max(s => Math.Abs(s.EnergyDrift)),
             overall = Interval(0, Target), collapse = Interval(left, left + window)
         };

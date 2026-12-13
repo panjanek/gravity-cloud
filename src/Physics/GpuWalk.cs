@@ -15,6 +15,7 @@ unsafe sealed class GpuWalk : IDisposable
 
     readonly SDL_GPUDevice* gpu;
     readonly SDL_GPUComputePipeline* pipeline;
+    public string Traversal { get; } = "bounds";
     SDL_GPUBuffer* nodes, positions, results;
     SDL_GPUTransferBuffer* upload, download;
     uint nodeCapacity, bodyCapacity;
@@ -22,8 +23,22 @@ unsafe sealed class GpuWalk : IDisposable
     public GpuWalk(string backend)
     {
         var format = ShaderFormat(backend);
-        byte[] bytes = LoadShader("walk.comp", format);
         gpu = Need(SDL_CreateGPUDevice(format, false, backend));
+        try
+        {
+            if (format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL)
+            {
+                pipeline = CreatePipeline("walk.comp.wave", format);
+                if (pipeline != null) Traversal = "wave";
+            }
+            if (pipeline == null) pipeline = Need(CreatePipeline("walk.comp", format));
+        }
+        catch { SDL_DestroyGPUDevice(gpu); throw; }
+    }
+
+    SDL_GPUComputePipeline* CreatePipeline(string name, SDL_GPUShaderFormat format)
+    {
+        byte[] bytes = LoadShader(name, format);
         fixed (byte* code = bytes, entry = format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL ? "main0"u8 : "main"u8)
         {
             SDL_GPUComputePipelineCreateInfo info = new()
@@ -32,8 +47,7 @@ unsafe sealed class GpuWalk : IDisposable
                 threadcount_x = 128, threadcount_y = 1, threadcount_z = 1,
                 num_readonly_storage_buffers = 2, num_readwrite_storage_buffers = 1, num_uniform_buffers = 1
             };
-            try { pipeline = Need(SDL_CreateGPUComputePipeline(gpu, &info)); }
-            catch { SDL_DestroyGPUDevice(gpu); throw; }
+            return SDL_CreateGPUComputePipeline(gpu, &info);
         }
     }
 
@@ -69,7 +83,8 @@ unsafe sealed class GpuWalk : IDisposable
     public double Evaluate(ReadOnlySpan<Octree.Node> tree, Vec[] sorted, int[] ids, Vec[] acceleration,
                            double theta2, double eps2)
     {
-        uint nb = checked((uint)(tree.Length * sizeof(PackedNode)));
+        int used = tree.Length;
+        uint nb = checked((uint)((used + 1) * sizeof(PackedNode)));
         uint pb = checked((uint)(sorted.Length * sizeof(Vector4)));
         EnsureCapacity(nb, pb);
         byte* mapped = Need((byte*)SDL_MapGPUTransferBuffer(gpu, upload, false));
@@ -77,13 +92,15 @@ unsafe sealed class GpuWalk : IDisposable
         for (int i = 0; i < tree.Length; ++i)
         {
             ref readonly var v = ref tree[i];
-            packed[i] = new(Pack(v.Center, (float)v.Side2), v.Start, v.End, v.Next, 0);
+            packed[i] = new(Pack(v.Center, (float)v.Side2), v.Start, v.End, i + v.Skip, 0);
         }
+        // Sentinel flushes the last run of direct particles, including leaf-only trees.
+        packed[used] = new(default, sorted.Length, sorted.Length, used + 1, 0);
         var targets = (Vector4*)(mapped + nb);
         for (int i = 0; i < sorted.Length; ++i) targets[i] = Pack(sorted[i]);
         SDL_UnmapGPUTransferBuffer(gpu, upload);
 
-        Dispatch(nb, pb, new(sorted.Length, tree.Length, (float)theta2, (float)eps2));
+        Dispatch(nb, pb, new(sorted.Length, used, (float)theta2, (float)eps2));
 
         var read = Need((Vector4*)SDL_MapGPUTransferBuffer(gpu, download, false));
         double potential = 0;

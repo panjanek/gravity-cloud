@@ -246,7 +246,7 @@ partial class ConfigWindow
 
         if (!menu)
         {
-            counts = s.Model.Solver == "tree" ? [1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072]
+            counts = s.Model.Solver == "tree" ? [1024, 2048, 4096, 8192, 16384, 32768, 65536, 98304, 131072]
                 : [128, 256, 512, 1024, 2048, 4096, 8192];
             selected = Math.Max(0, Array.IndexOf(counts, s.Model.N));
             return;

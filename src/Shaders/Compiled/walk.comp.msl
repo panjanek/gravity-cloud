@@ -43,70 +43,98 @@ kernel void main0(constant type_Config& Config [[buffer(0)]], device type_Struct
         {
             break;
         }
-        float4 _59;
-        _59 = float4(0.0);
-        float4 _60;
-        uint _63;
-        for (uint _62 = 0u; _62 < Config.used; _59 = _60, _62 = _63)
+        uint _73 = (gl_GlobalInvocationID.x / 16u) * 16u;
+        uint _78 = Config.n - 1u;
+        float3 _153 = precise::min(precise::min(precise::min(precise::min(precise::min(precise::min(precise::min(precise::min(precise::min(precise::min(precise::min(positions._m0[_73].xyz, positions._m0[min((_73 + 1u), _78)].xyz), positions._m0[min((_73 + 2u), _78)].xyz), positions._m0[min((_73 + 3u), _78)].xyz), positions._m0[min((_73 + 4u), _78)].xyz), positions._m0[min((_73 + 5u), _78)].xyz), positions._m0[min((_73 + 6u), _78)].xyz), positions._m0[min((_73 + 7u), _78)].xyz), positions._m0[min((_73 + 8u), _78)].xyz), positions._m0[min((_73 + 9u), _78)].xyz), positions._m0[min((_73 + 10u), _78)].xyz), positions._m0[min((_73 + 11u), _78)].xyz);
+        float3 _154 = precise::max(precise::max(precise::max(precise::max(precise::max(precise::max(precise::max(precise::max(precise::max(precise::max(precise::max(positions._m0[_73].xyz, positions._m0[min((_73 + 1u), _78)].xyz), positions._m0[min((_73 + 2u), _78)].xyz), positions._m0[min((_73 + 3u), _78)].xyz), positions._m0[min((_73 + 4u), _78)].xyz), positions._m0[min((_73 + 5u), _78)].xyz), positions._m0[min((_73 + 6u), _78)].xyz), positions._m0[min((_73 + 7u), _78)].xyz), positions._m0[min((_73 + 8u), _78)].xyz), positions._m0[min((_73 + 9u), _78)].xyz), positions._m0[min((_73 + 10u), _78)].xyz), positions._m0[min((_73 + 11u), _78)].xyz);
+        float3 _181 = precise::min(precise::min(precise::min(precise::min(_153, positions._m0[min((_73 + 12u), _78)].xyz), positions._m0[min((_73 + 13u), _78)].xyz), positions._m0[min((_73 + 14u), _78)].xyz), positions._m0[min((_73 + 15u), _78)].xyz);
+        float3 _182 = precise::max(precise::max(precise::max(precise::max(_154, positions._m0[min((_73 + 12u), _78)].xyz), positions._m0[min((_73 + 13u), _78)].xyz), positions._m0[min((_73 + 14u), _78)].xyz), positions._m0[min((_73 + 15u), _78)].xyz);
+        float4 _187;
+        _187 = float4(0.0);
+        uint _185;
+        float4 _188;
+        uint _190;
+        for (uint _184 = 0u, _189 = 0u; _189 <= Config.used; _184 = _185, _187 = _188, _189 = _190)
         {
-            float3 _78 = nodes._m0[_62].centerAndSide2.xyz - positions._m0[gl_GlobalInvocationID.x].xyz;
-            uint _79 = _62 + 1u;
-            if (nodes._m0[_62].next == _79)
+            float4 _205;
+            uint _208;
+            _205 = _187;
+            _208 = _184;
+            uint _210;
+            for (;;)
             {
-                float4 _85;
-                _85 = _59;
-                float4 _86;
-                for (uint _88 = nodes._m0[_62].start; _88 < nodes._m0[_62].end; _85 = _86, _88++)
+                _210 = _208 + 3u;
+                if (_210 < nodes._m0[_189].start)
                 {
-                    if (gl_GlobalInvocationID.x != _88)
-                    {
-                        float3 _99 = positions._m0[_88].xyz - positions._m0[gl_GlobalInvocationID.x].xyz;
-                        float _104 = rsqrt(dot(_99, _99) + Config.eps2);
-                        _86 = _85 + (float4(_99 * (_104 * _104), -1.0) * _104);
-                    }
-                    else
-                    {
-                        _86 = _85;
-                    }
+                    float3 _216 = positions._m0[_208].xyz - positions._m0[gl_GlobalInvocationID.x].xyz;
+                    float _224 = rsqrt(dot(_216, _216) + Config.eps2);
+                    uint _234 = _208 + 1u;
+                    float3 _238 = positions._m0[_234].xyz - positions._m0[gl_GlobalInvocationID.x].xyz;
+                    float _244 = rsqrt(dot(_238, _238) + Config.eps2);
+                    uint _254 = _208 + 2u;
+                    float3 _258 = positions._m0[_254].xyz - positions._m0[gl_GlobalInvocationID.x].xyz;
+                    float _264 = rsqrt(dot(_258, _258) + Config.eps2);
+                    float3 _277 = positions._m0[_210].xyz - positions._m0[gl_GlobalInvocationID.x].xyz;
+                    float _283 = rsqrt(dot(_277, _277) + Config.eps2);
+                    _205 = (((_205 + (float4(_216 * (_224 * _224), -1.0) * (float(int(_208 != gl_GlobalInvocationID.x)) * _224))) + (float4(_238 * (_244 * _244), -1.0) * (float(int(_234 != gl_GlobalInvocationID.x)) * _244))) + (float4(_258 * (_264 * _264), -1.0) * (float(int(_254 != gl_GlobalInvocationID.x)) * _264))) + (float4(_277 * (_283 * _283), -1.0) * (float(int(_210 != gl_GlobalInvocationID.x)) * _283));
+                    _208 += 4u;
+                    continue;
                 }
-                _60 = _85;
-                _63 = _79;
+                else
+                {
+                    break;
+                }
+            }
+            float4 _293;
+            _293 = _205;
+            for (uint _296 = _208; _296 < nodes._m0[_189].start; )
+            {
+                float3 _303 = positions._m0[_296].xyz - positions._m0[gl_GlobalInvocationID.x].xyz;
+                float _311 = rsqrt(dot(_303, _303) + Config.eps2);
+                _293 += (float4(_303 * (_311 * _311), -1.0) * (float(int(_296 != gl_GlobalInvocationID.x)) * _311));
+                _296++;
+                continue;
+            }
+            float3 _321 = nodes._m0[_189].centerAndSide2.xyz - positions._m0[gl_GlobalInvocationID.x].xyz;
+            float3 _325 = precise::max(float3(0.0), precise::max(_181 - nodes._m0[_189].centerAndSide2.xyz, nodes._m0[_189].centerAndSide2.xyz - _182));
+            bool _331;
+            if (nodes._m0[_189].start < (_73 + 16u))
+            {
+                _331 = _73 < nodes._m0[_189].end;
             }
             else
             {
-                bool _117;
-                if (nodes._m0[_62].start <= gl_GlobalInvocationID.x)
-                {
-                    _117 = gl_GlobalInvocationID.x < nodes._m0[_62].end;
-                }
-                else
-                {
-                    _117 = false;
-                }
-                bool _127;
-                if (!_117)
-                {
-                    _127 = nodes._m0[_62].centerAndSide2.w >= (Config.theta2 * dot(_78, _78));
-                }
-                else
-                {
-                    _127 = true;
-                }
-                float4 _147;
-                if (_127)
-                {
-                    _147 = _59;
-                }
-                else
-                {
-                    float _137 = rsqrt(dot(_78, _78) + Config.eps2);
-                    _147 = _59 + (float4(_78 * (_137 * _137), -1.0) * (float(nodes._m0[_62].end - nodes._m0[_62].start) * _137));
-                }
-                _60 = _147;
-                _63 = _127 ? _79 : nodes._m0[_62].next;
+                _331 = false;
+            }
+            bool _341;
+            if (!_331)
+            {
+                _341 = nodes._m0[_189].centerAndSide2.w >= (Config.theta2 * dot(_325, _325));
+            }
+            else
+            {
+                _341 = true;
+            }
+            if (!_341)
+            {
+                float _351 = rsqrt(dot(_321, _321) + Config.eps2);
+                _188 = _293 + (float4(_321 * (_351 * _351), -1.0) * (float(nodes._m0[_189].end - nodes._m0[_189].start) * _351));
+            }
+            else
+            {
+                _188 = _293;
+            }
+            _185 = _341 ? nodes._m0[_189].start : nodes._m0[_189].end;
+            if (_341)
+            {
+                _190 = _189 + 1u;
+            }
+            else
+            {
+                _190 = nodes._m0[_189].next;
             }
         }
-        results._m0[gl_GlobalInvocationID.x] = _59 / float4(float(Config.n));
+        results._m0[gl_GlobalInvocationID.x] = _187 / float4(float(Config.n));
         break;
     } while(false);
 }

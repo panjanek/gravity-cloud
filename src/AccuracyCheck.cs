@@ -72,6 +72,6 @@ static class AccuracyCheck
         }
         Directory.CreateDirectory(options.Output);
         File.WriteAllText(Path.Combine(options.Output, "comparison.json"),
-            JsonSerializer.Serialize(new { options.Model, renderer.Backend, results }, Options.Json));
+            JsonSerializer.Serialize(new { options.Model, renderer.Backend, renderer.Compute.Traversal, results }, Options.Json));
     }
 }

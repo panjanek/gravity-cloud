@@ -10,7 +10,7 @@ Install the .NET 10 SDK and start from this directory. Use Release for interacti
 
 ```sh
 dotnet run -c Release --project src
-dotnet run -c Release --project src -- --compute gpu --n 32768
+dotnet run -c Release --project src -- --compute gpu --n 65536
 dotnet test GravityCloud.slnx -c Release -m:1
 ```
 
@@ -20,7 +20,7 @@ The Windows x64 single-file build needs the .NET 10 runtime. Double-click `Gravi
 dotnet publish src -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o .artifacts/win-x64
 ```
 
-SDL selects a GPU backend automatically. Use `--backend vulkan`, `--backend direct3d12` or `--backend metal` to select one explicitly. Windows was tested on an Intel Arc 140T with both D3D12 and Vulkan. Linux and macOS remain untested. The repository includes compiled SPIR-V, DXIL and Metal shader sources. To regenerate them after HLSL changes, run `dotnet run -c Release --project tools/Shaders` on Windows, then rebuild the app.
+SDL selects a GPU backend automatically. Use `--backend vulkan`, `--backend direct3d12` or `--backend metal` to select one explicitly. Windows was tested on an Intel Arc 140T with both D3D12 and Vulkan. Linux and macOS remain untested. The repository includes SPIR-V, DXIL and Metal shader sources. To regenerate them after HLSL changes, run `dotnet run -c Release --project tools/Shaders` on Windows, then rebuild the app. Regenerating the Direct3D wave shader requires `dxc.exe` from the Windows SDK. The tool looks in the installed SDKs and PATH, or you can set `DXC_PATH` to the executable.
 
 ## Explore
 
@@ -88,15 +88,17 @@ dotnet run -c Release --project src -- --benchmark 100 --workers 8 --theta 0.5
 dotnet run -c Release --project src -- --help
 ```
 
-GPU gravity uses the same double-precision CPU tree and leapfrog integration. A single-precision compute shader evaluates accelerations and potential energy. A separate logical device on the same SDL backend keeps compute submissions independent of vsynced drawing. Node and particle buffers grow as needed and are reused across steps.
+GPU gravity uses the same double-precision CPU tree and leapfrog integration. At 8,192 or more bodies the tree builder can partition the eight root octants across CPU workers. It stores only internal nodes and evaluates leaves from contiguous ranges of particles.
+
+A single-precision compute shader groups nearby targets. The Direct3D 12 wave shader opens a node if any active target needs it opened. The portable shader uses the nearest point of a box enclosing up to 16 targets. Both rules can open additional cells, so CPU and GPU trajectories can diverge even with identical θ. A separate logical device on the same SDL backend keeps compute submissions independent of vsynced drawing. Profiles and accuracy reports identify the active traversal as `wave` or `bounds`.
 
 ## Measure performance and accuracy
 
 ```sh
-dotnet run -c Release --project src -- --compute gpu --n 32768 --benchmark 100
-dotnet run -c Release --project src -- --compute gpu --n 32768 --profile-steps 1280 --out captures/gpu
-dotnet run -c Release --project src -- --compute cpu --n 32768 --profile-steps 1280 --out captures/cpu
-dotnet run -c Release --project src -- --n 32768 --compare-steps 0,256,512,640,768,850,960,1024,1152,1280 --out captures/check
+dotnet run -c Release --project src -- --compute gpu --n 65536 --benchmark 100
+dotnet run -c Release --project src -- --compute gpu --n 65536 --profile-steps 1280 --out captures/gpu
+dotnet run -c Release --project src -- --compute cpu --n 65536 --profile-steps 1280 --out captures/cpu
+dotnet run -c Release --project src -- --n 65536 --compare-steps 0,512,768,844,1024,1280 --out captures/check
 dotnet test tests -c Release --filter FullyQualifiedName~GpuGravityTests
 ```
 
@@ -105,4 +107,4 @@ dotnet test tests -c Release --filter FullyQualifiedName~GpuGravityTests
 - `--compare-steps` evolves two simulations independently from the same seed. At each checkpoint it also evaluates the CPU tree and sampled direct forces on GPU-run positions. `comparison.json` reports relative RMS errors as fractions. Multiply by 100 for percentages. Each run replaces its report in the chosen output directory.
 - The explicit hardware test exercises device switches and buffer resizing. Set `GRAVITY_TEST_BACKEND` to select a different graphics API.
 
-See the [live GPU results](docs/gpu-results.md), [original design](DESIGN.md), [native traversal comparison](docs/native-comparison.md) and [initial shader experiment](docs/gpu-walk.md).
+See the [65,536-body performance and accuracy comparison](docs/gpu-scaling.md), [first GPU implementation](docs/gpu-results.md), [original design](DESIGN.md), [native traversal comparison](docs/native-comparison.md) and [initial shader experiment](docs/gpu-walk.md).

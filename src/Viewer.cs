@@ -78,7 +78,8 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             }
         }
         finally { playback.Dispose(); }
-        if (profile != null && state.Stats.Step == profile.Target) profile.Save(options, renderer.Backend);
+        if (profile != null && state.Stats.Step == profile.Target)
+            profile.Save(options, renderer.Backend, playback.Tree?.Accelerator);
     }
 
     GpuWalk? SelectDevice(bool useGpu)

@@ -23,6 +23,44 @@ public class SimulationTests
     }
 
     [Test]
+    public void ParallelBuildPreservesSerialForcesAcrossStepsAndWorkerCounts()
+    {
+        var m = Warm(8193);
+        Simulation serial = new(m with { Workers = 1 }), parallel = new(m);
+        for (int step = 0; step < 3; step++)
+        {
+            Assert.That(parallel.A, Is.EqualTo(serial.A));
+            Assert.That(parallel.Stats, Is.EqualTo(serial.Stats));
+            parallel.Advance();
+            serial.Advance();
+        }
+    }
+
+    [Test]
+    public void PackedTreeCoversDirectGapsBeforeBetweenAndAfterInternalNodes()
+    {
+        var x = new Vec[129];
+        for (int i = 0; i < x.Length; ++i)
+        {
+            double y = i * 0.0001;
+            x[i] = i switch
+            {
+                0 => new(-1, -1, -1),
+                1 => new(1, 1, 1),
+                2 => new(1, 1, -1),
+                < 60 => new(0.25, -0.5 + y, -0.25),
+                _ => new(-0.25, 0.5 + y, 0.25)
+            };
+        }
+        Vec[] actual = new Vec[x.Length], expected = new Vec[x.Length];
+        double tree = new Octree(x.Length, 0.02, 1e-8, 2).Compute(x, actual);
+        double direct = new DirectGravity(0.02).Compute(x, expected);
+        Assert.That(tree, Is.EqualTo(direct).Within(1e-10));
+        for (int i = 0; i < x.Length; ++i)
+            Assert.That((actual[i] - expected[i]).Norm2, Is.LessThan(1e-20));
+    }
+
+    [Test]
     public void RotationAddsSpinWithoutTranslatingTheCenterOrChangingEnergy()
     {
         var warm = new Simulation(Warm(4096));
