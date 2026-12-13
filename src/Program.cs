@@ -71,10 +71,12 @@ static unsafe class Program
         var size = renderer.DrawWeb(web, 0, camera, depth, exposure, prefix + ".png", caption);
         if (size.Width == 0) return;
         var meta = new { mode = "web", web.Settings, mesh = WebSettings.Mesh, web.Step,
-            scaleFactor = WebSettings.Scale(web.Step), redshift = WebSettings.Redshift(web.Step),
+            logScaleFactor = web.Settings.LogScale(web.Step),
+            scaleFactor = double.IsFinite(web.Settings.Scale(web.Step)) ? web.Settings.Scale(web.Step) : (double?)null,
+            redshift = web.Settings.Redshift(web.Step),
             camera, depth, exposure, renderer.Backend, size.Width, size.Height, hud = caption };
         File.WriteAllText(prefix + ".json", JsonSerializer.Serialize(meta, Options.Json));
-        Console.WriteLine($"{prefix}.png   step {web.Step}   a={WebSettings.Scale(web.Step):F4}");
+        Console.WriteLine($"{prefix}.png   step {web.Step}   a={web.Settings.ScaleLabel(web.Step)}");
     }
 
     static void Capture(Options o, Renderer renderer)

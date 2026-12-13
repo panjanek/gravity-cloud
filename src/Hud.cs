@@ -18,7 +18,7 @@ static class Caption
         c.DrawText($"Cosmic Web    ·    {web.Settings.Count:N0} particles    ·    Seed {web.Settings.Seed}",
             34, 46, SKTextAlign.Left, font, paint);
         paint.Color = new(95, 231, 210);
-        c.DrawText($"Step {web.Step} / {WebSettings.Steps}     a = {WebSettings.Scale(web.Step):0.000}     z = {WebSettings.Redshift(web.Step):0.00}",
+        c.DrawText($"Step {web.Step}     a = {web.Settings.ScaleLabel(web.Step)}     z = {web.Settings.Redshift(web.Step):0.00}",
             34, 69, SKTextAlign.Left, font, paint);
     }
 

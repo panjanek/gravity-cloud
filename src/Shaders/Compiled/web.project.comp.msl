@@ -29,8 +29,8 @@ struct type_Uniforms
     float4 extent;
     uint width;
     uint height;
-    float gain;
-    float reserved;
+    float densityScale;
+    float exposure;
 };
 
 kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWStructuredBuffer_v4float& particles [[buffer(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])

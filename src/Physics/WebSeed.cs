@@ -2,14 +2,26 @@ using System.Numerics;
 
 namespace GravityCloud;
 
-sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.DefaultContrast)
+sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.DefaultContrast,
+                          int Resolution = 512, bool Glass = true)
 {
     public const double DefaultContrast = 0.115;
-    public const int Mesh = 128, Steps = 512;
+    public const int Mesh = 128;
     public static readonly int[] Counts = [262144, 1000000, 2097152];
-    public static readonly double StepSize = Math.Log(40) / Steps;
-    public static double Scale(int step) => Math.Exp((step - Steps) * StepSize);
-    public static double Redshift(int step) => 1 / Scale(step) - 1;
+    public static readonly int[] Resolutions = [256, 512, 1024, 2048];
+
+    // Resolution counts steps from a = 1/40 to a = 1, independent of when playback stops.
+    public double StepSize => Math.Log(40) / Resolution;
+    public double LogScale(long step) => (step - Resolution) * StepSize;
+    public double Scale(long step) => Math.Exp(LogScale(step));
+    public double Redshift(long step) => Math.Exp(-LogScale(step)) - 1;
+    public string ScaleLabel(long step)
+    {
+        double log10 = LogScale(step) / Math.Log(10);
+        if (log10 < 3) return Scale(step).ToString("0.000");
+        if (log10 >= 9999) return $"10^{log10:0.#E0}";
+        return $"{Math.Pow(10, log10 % 1):0.#}e{Math.Floor(log10)}";
+    }
 }
 
 static class WebSeed
@@ -88,21 +100,36 @@ static class WebSeed
         return displacement;
     }
 
+    // Keep neighboring particles close in memory for coherent GPU gathers.
+    // Bins only affect ordering. Coordinates stay continuous and periodic.
+    internal static Vector3[] OrderGlass(ReadOnlySpan<Vector4> points)
+    {
+        const int bins = 32, width = WebSettings.Mesh / bins;
+        static int Bin(Vector4 p) => (int)p.X / width + bins * ((int)p.Y / width + bins * ((int)p.Z / width));
+        int[] offsets = new int[bins * bins * bins + 1];
+        foreach (var p in points) offsets[Bin(p) + 1]++;
+        for (int i = 1; i < offsets.Length; i++) offsets[i] += offsets[i - 1];
+        var sorted = new Vector3[points.Length];
+        foreach (var p in points) sorted[offsets[Bin(p)]++] = new Vector3(p.X, p.Y, p.Z) / WebSettings.Mesh;
+        return sorted;
+    }
+
     // First half = positions in mesh cells. Second half = dx/d ln(a),
     // staggered half a log-step behind the Zel'dovich displacements.
-    public static Vector4[] Bodies(WebSettings settings)
+    public static Vector4[] Bodies(WebSettings settings, Vector3[]? glass = null)
     {
         int n = settings.Count, side = (int)Math.Round(Math.Cbrt(n));
-        if (side * side * side != n) throw new ArgumentException("Expected a cubic particle lattice.");
+        if (settings.Glass ? glass?.Length != n : glass != null || side * side * side != n)
+            throw new ArgumentException("Initial particle layout does not match the web settings.");
         var field = Field(settings.Contrast, settings.Seed);
         var bodies = new Vector4[2 * n];
         const int mesh = WebSettings.Mesh;
-        float velocityScale = mesh * (float)Math.Exp(-WebSettings.StepSize / 2);
+        float velocityScale = mesh * (float)Math.Exp(-settings.StepSize / 2);
         Parallel.For(0, side, layer =>
         {
             for (int i = layer * side * side; i < (layer + 1) * side * side; i++)
             {
-                var q = new Vector3(i % side + 0.5f, (i / side) % side + 0.5f, layer + 0.5f) / side;
+                var q = glass?[i] ?? new Vector3(i % side + 0.5f, (i / side) % side + 0.5f, layer + 0.5f) / side;
                 Vector3 a = q * L;
                 int x = (int)a.X, y = (int)a.Y, z = (int)a.Z;
                 Vector3 Plane(int k) => Vector3.Lerp(

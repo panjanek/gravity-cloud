@@ -16,7 +16,9 @@ cbuffer Uniforms : register(b0, space2) {
     float4 normal;
     float4 extent; // world AABB of visible slab
     uint width, height;
-    float gain, reserved;
+    float densityScale, exposure;
+#else
+    float4 meshOffset; // xyz in cells, w = +1 for gravity or -1 for glass
 #endif
 };
 #if !defined(project) && !defined(shade)
@@ -38,7 +40,7 @@ void clearGrid(uint i : SV_DispatchThreadID) {
 [numthreads(128,1,1)]
 void deposit(uint i : SV_DispatchThreadID) {
     if(i>=count) return;
-    float3 x=particles[i].xyz;
+    float3 x=particles[i].xyz+meshOffset.xyz;
     uint3 base=(uint3)floor(x);
     float3 t=frac(x);
     [unroll] for(uint j=0;j<8;j++){
@@ -48,13 +50,31 @@ void deposit(uint i : SV_DispatchThreadID) {
     }
 }
 groupshared float2 sharedData[M];
-uint offset(uint row,uint k){
-    uint s=row%M, t=row/M;
-    return axis==0 ? cell(uint3(k,s,t)) : (axis==1 ? cell(uint3(s,k,t)) : cell(uint3(s,t,k)));
+// Each X transform packs two real rows into one complex row. Each real
+// spectrum is conjugate symmetric, so Y/Z only need columns 0 through M/2.
+// Keep the original row stride so the in-place writes cannot overlap.
+uint offset(uint row, uint k) {
+    if (axis == 0) return 2 * row * M + k;
+    uint x = row % (M/2+1), other = row / (M/2+1);
+    return axis == 1 ? cell(uint3(x,k,other)) : cell(uint3(x,other,k));
 }
-float2 readComplex(uint i,bool first){
-    if(first) return float2(float(field[2*i])*(float(S)/float(count*Q))-1,0);
+float2 readComplex(uint i) {
     return asfloat(uint2(field[2*i],field[2*i+1]));
+}
+float2 readFFT(uint i, bool inverse) {
+    if (axis != 0) return readComplex(i);
+    if (!inverse) {
+        float2 mass = float2(field[2*i], field[2*(i+M)]);
+        return mass * (float(S) / float(count*Q)) - 1;
+    }
+
+    // After inverse Z and Y, restore the negative X frequencies by
+    // conjugation. Recombine the two spectra as A + iB.
+    uint x = i % M;
+    uint j = x > M/2 ? i - x + (M - x) : i;
+    float signY = x > M/2 ? -1 : 1;
+    float2 a = readComplex(j), b = readComplex(j+M);
+    return float2(a.x - signY*b.y, signY*a.y + b.x);
 }
 void storeComplex(uint i,float2 a,bool solve){
     if(solve){
@@ -66,11 +86,21 @@ void storeComplex(uint i,float2 a,bool solve){
     field[2*i]=asuint(a.x);
     field[2*i+1]=asuint(a.y);
 }
+void splitRows(uint base, uint k) {
+    // A(k) = [Z(k) + conj(Z(-k))]/2, B(k) = [Z(k) - conj(Z(-k))]/(2i).
+    float2 z = sharedData[k], mirror = sharedData[(M-k) % M];
+    storeComplex(base+k,   0.5 * float2(z.x+mirror.x, z.y-mirror.y), false);
+    storeComplex(base+k+M, 0.5 * float2(z.y+mirror.y, mirror.x-z.x), false);
+}
+void storeRows(uint i, float2 pair) {
+    field[2*i] = asuint(pair.x / M);
+    field[2*(i+M)] = asuint(pair.y / M);
+}
 void transform(uint row,uint t,bool inv){
     uint a=offset(row,t), b=offset(row,t+M/2);
     uint k=reversebits(t) >> (32-LOGM);
-    sharedData[k]=readComplex(a,!inv && axis==0);
-    sharedData[k+1]=readComplex(b,!inv && axis==0);
+    sharedData[k]=readFFT(a,inv);
+    sharedData[k+1]=readFFT(b,inv);
     GroupMemoryBarrierWithGroupSync();
     [unroll] for(uint halfLen=1;halfLen<M;halfLen*=2){
         uint r=t % halfLen;
@@ -83,6 +113,16 @@ void transform(uint row,uint t,bool inv){
         sharedData[index]=x+z;
         sharedData[index+halfLen]=x-z;
         GroupMemoryBarrierWithGroupSync();
+    }
+    if (axis == 0) {
+        if (inv) {
+            storeRows(a, sharedData[t]);
+            storeRows(b, sharedData[t+M/2]);
+        } else {
+            splitRows(2*row*M, t);
+            if (t == 0) splitRows(2*row*M, M/2);
+        }
+        return;
     }
     float sc=inv ? (1.0/M) : 1;
     storeComplex(a,sharedData[t]*sc,!inv && axis==2);
@@ -108,14 +148,15 @@ void gradient(uint i:SV_DispatchThreadID){
 void advance(uint i:SV_DispatchThreadID){
     if(i>=count)return;
     float3 x=particles[i].xyz;
-    uint3 base=(uint3)floor(x);
-    float3 t=frac(x), g=0;
+    uint3 base=(uint3)floor(x+meshOffset.xyz);
+    float3 t=frac(x+meshOffset.xyz), g=0;
     [unroll] for(uint j=0;j<8;j++){
         uint3 b=corner(j);
         uint a=cell(base+b);
         g+=weight(b,t)*asfloat(uint3(field[2*S+a],field[3*S+a],field[4*S+a]));
     }
-    float3 v=particles[count+i].xyz*decay+2*(1-decay)*g;
+    // Glass relaxation reverses the force before the displacement field is applied.
+    float3 v=particles[count+i].xyz*decay+meshOffset.w*2*(1-decay)*g;
     x+=dt*v;
     x-=floor(x/M)*M;
     // A sub-ulp negative crossing can round to exactly M on wrap.
@@ -157,32 +198,38 @@ void project(uint i : SV_DispatchThreadID) {
 #else
 RWTexture2D<float4> screen : register(u0, space1);
 StructuredBuffer<uint> histogram : register(t0, space0);
-// Separable 9-tap tent filter. A tile with a four-pixel halo lets
-// adjacent pixels share histogram reads and reduces lattice aliasing.
-groupshared float tile[24][24];
-groupshared float horizontal[24][16];
+// Two separable tents share one tile and its seven-pixel halo. The broader
+// estimate sets a local bandwidth independent of the exposure control.
+groupshared float tile[30][30];
+groupshared float2 horizontal[30][16];
+float2 kernelWeight(int k) { return max(0, float2(8,4) - abs(k-7)); }
 [numthreads(16,16,1)]
 void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
-    for (uint j = t.y; j < 24; j += 16) {
-        for (uint i = t.x; i < 24; i += 16) {
-            int2 p = clamp(int2(group * 16) + int2(i,j) - 4, 0, int2(width,height)-1);
+    for (uint j = t.y; j < 30; j += 16) {
+        for (uint i = t.x; i < 30; i += 16) {
+            int2 p = clamp(int2(group * 16) + int2(i,j) - 7, 0, int2(width,height)-1);
             tile[j][i] = histogram[p.x + width*p.y];
         }
     }
     GroupMemoryBarrierWithGroupSync();
-    for (uint row = t.y; row < 24; row += 16) {
-        float sum = 0;
-        [unroll] for (int x = 0; x < 9; x++)
-            sum += tile[row][t.x + x] * (5 - abs(x - 4));
+    for (uint row = t.y; row < 30; row += 16) {
+        float2 sum = 0;
+        [unroll] for (int x = 0; x < 15; x++)
+            sum += tile[row][t.x + x] * kernelWeight(x);
         horizontal[row][t.x] = sum;
     }
     GroupMemoryBarrierWithGroupSync();
     uint2 xy = group * 16 + t;
     if (xy.x >= width || xy.y >= height) return;
-    float total = 0;
-    [unroll] for (int y = 0; y < 9; y++)
-        total += horizontal[t.y + y][t.x] * (5 - abs(y - 4));
-    float brightness = log2(1 + total * gain);
+    float2 total = 0;
+    [unroll] for (int y = 0; y < 15; y++)
+        total += horizontal[t.y + y][t.x] * kernelWeight(y);
+    float2 density = total / float2(4096,256);
+    // Keep fine detail only in overdense regions with enough samples to
+    // resolve it. Thin slices and deep zoom otherwise amplify single particles.
+    float detail = smoothstep(0.8, 3.0, density.x * densityScale)
+                 * smoothstep(20, 180, density.x);
+    float brightness = log2(1 + exposure * densityScale * lerp(density.x, density.y, detail));
     float3 rgb = float3(0.009,0.017,0.043)
         + float3(0.067,0.162,0.315)*min(brightness,2.1)
         + float3(0.207,0.25,0.14)*saturate((brightness-1.6)/1.3)

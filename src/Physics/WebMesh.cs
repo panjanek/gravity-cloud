@@ -5,11 +5,12 @@ using static GravityCloud.Renderer;
 
 namespace GravityCloud;
 
-// All passes share the renderer's device and queue. Only the initial lattice
-// crosses the CPU/GPU boundary. The upload buffer also serves as a rewind point.
+// All passes share the renderer's device and queue. The initial conditions are
+// retained in the upload buffer for rewind. No readbacks during evolution.
 unsafe sealed class WebMesh : IDisposable
 {
     const uint M = WebSettings.Mesh, Cells = M * M * M;
+    const int GlassSteps = 40, BatchSize = 8;
     enum Kernel { ClearGrid, Deposit, ForwardFFT, InverseFFT, Gradient, Advance, Project, Shade }
     readonly SDL_GPUComputePipeline*[] pipelines = new SDL_GPUComputePipeline*[8];
     readonly SDL_GPUDevice* gpu;
@@ -18,21 +19,22 @@ unsafe sealed class WebMesh : IDisposable
     SDL_GPUBuffer* field;
     uint capacity;
     public WebSettings Settings { get; }
-    public int Step { get; private set; }
+    public long Step { get; private set; }
     uint Count => (uint)Settings.Count;
     uint Bytes => Count * 32;
 
-    // Matches web.comp.hlsl. The first 16 bytes are sufficient for the force solver.
+    // Matches web.comp.hlsl. Deposit and advance use Center as a subcell mesh offset.
     struct Parameters
     {
         public uint Count, Axis;
         public float Dt, Decay;
         public Vector4 Center, Right, Down, Normal, Extent;
         public uint Width, Height;
-        public float Gain, Reserved;
+        public float DensityScale, Exposure;
     }
 
-    public WebMesh(SDL_GPUDevice* device, SDL_GPUShaderFormat format, WebSettings settings)
+    public WebMesh(SDL_GPUDevice* device, SDL_GPUShaderFormat format, WebSettings settings,
+                   Dictionary<int, Vector3[]> glassCache)
     {
         gpu = device;
         Settings = settings;
@@ -74,13 +76,14 @@ unsafe sealed class WebMesh : IDisposable
                 usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD
             };
             initial = Need(SDL_CreateGPUTransferBuffer(gpu, &upload));
-            var seed = WebSeed.Bodies(settings);
-            nint mapped = SDL_MapGPUTransferBuffer(gpu, initial, false);
-            Check(mapped != 0);
-            seed.CopyTo(new Span<Vector4>((void*)mapped, seed.Length));
-            SDL_UnmapGPUTransferBuffer(gpu, initial);
             EnsureCapacity(5 * Cells);
-            Rewind();
+            Vector3[]? glass = null;
+            if (settings.Glass && !glassCache.TryGetValue(settings.Count, out glass))
+            {
+                glass = CreateGlass();
+                glassCache.Add(settings.Count, glass);
+            }
+            Initialize(WebSeed.Bodies(settings, glass));
         }
         catch { Dispose(); throw; }
     }
@@ -112,6 +115,16 @@ unsafe sealed class WebMesh : IDisposable
         capacity = words;
     }
 
+    internal void Initialize(Vector4[] seed)
+    {
+        if (seed.Length != 2 * Count) throw new ArgumentException("Expected positions and velocities for every particle.");
+        nint mapped = SDL_MapGPUTransferBuffer(gpu, initial, false);
+        Check(mapped != 0);
+        seed.CopyTo(new Span<Vector4>((void*)mapped, seed.Length));
+        SDL_UnmapGPUTransferBuffer(gpu, initial);
+        Rewind();
+    }
+
     public void Rewind()
     {
         var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
@@ -132,44 +145,113 @@ unsafe sealed class WebMesh : IDisposable
         var pass = Need(SDL_BeginGPUComputePass(cmd, null, 0, buffers, BufferCount(k)));
         SDL_BindGPUComputePipeline(pass, pipelines[(int)k]);
         if (k is not (Kernel.ClearGrid or Kernel.Gradient))
-            SDL_PushGPUComputeUniformData(cmd, 0, (nint)(&parameters), k == Kernel.Project ? (uint)sizeof(Parameters) : 16);
+            SDL_PushGPUComputeUniformData(cmd, 0, (nint)(&parameters), k == Kernel.Project ? (uint)sizeof(Parameters) : 32);
         SDL_DispatchGPUCompute(pass, groups, 1, 1);
         SDL_EndGPUComputePass(pass);
     }
 
     public void Advance(SDL_GPUCommandBuffer* cmd, int steps)
     {
-        if (steps < 0 || steps > WebSettings.Steps - Step) throw new ArgumentOutOfRangeException(nameof(steps));
-        float dt = (float)WebSettings.StepSize;
-        Parameters p = new() { Count = Count, Dt = dt, Decay = MathF.Exp(-0.5f * dt) };
+        if (steps < 0) throw new ArgumentOutOfRangeException(nameof(steps));
+        float dt = (float)Settings.StepSize;
+        Solve(cmd, steps, dt, MathF.Exp(-0.5f * dt));
+        Step += steps;
+    }
+
+    void Solve(SDL_GPUCommandBuffer* cmd, int steps, float dt, float decay, int glassStart = -1)
+    {
+        Parameters p = new() { Count = Count, Dt = dt, Decay = decay };
         for (int i = 0; i < steps; i++)
         {
+            // Shift the mesh between repulsive steps to prevent the glass
+            // acquiring a preferred phase within each cell. Each stride is
+            // coprime to GlassSteps, visiting every phase once on that axis.
+            float Offset(int stride) => (stride * (glassStart + i) % GlassSteps) / (float)GlassSteps;
+            p.Center = glassStart < 0 ? new(0, 0, 0, 1)
+                : new(Offset(17), Offset(13), Offset(9), -1);
             // Periodic CIC deposition, three separable FFTs in each direction,
             // then centered force differences and a staggered kick/drift in log(a).
             Dispatch(cmd, Kernel.ClearGrid, 2 * Cells / 256);
             Dispatch(cmd, Kernel.Deposit, (Count + 127) / 128, p);
-            for (p.Axis = 0; p.Axis < 3; p.Axis++) Dispatch(cmd, Kernel.ForwardFFT, M * M, p);
+            // X packs two real rows per FFT. Y and Z only transform the
+            // non-redundant half of the X spectrum, including its Nyquist bin.
+            static uint Rows(uint axis) => axis == 0 ? M * M / 2 : (M / 2 + 1) * M;
+            for (p.Axis = 0; p.Axis < 3; p.Axis++) Dispatch(cmd, Kernel.ForwardFFT, Rows(p.Axis), p);
             for (int axis = 2; axis >= 0; axis--)
             {
                 p.Axis = (uint)axis;
-                Dispatch(cmd, Kernel.InverseFFT, M * M, p);
+                Dispatch(cmd, Kernel.InverseFFT, Rows(p.Axis), p);
             }
             Dispatch(cmd, Kernel.Gradient, Cells / 128);
             Dispatch(cmd, Kernel.Advance, (Count + 127) / 128, p);
-            Step++;
         }
+    }
+
+    Vector3[] CreateGlass()
+    {
+        // Start from uniform independent points. Damped, repulsive PM steps remove
+        // large-scale shot noise without imposing rows or a preferred orientation.
+        var random = new Random(781);
+        var seed = new Vector4[2 * Count];
+        for (int i = 0; i < Count; ++i)
+            seed[i] = new(random.NextSingle() * M, random.NextSingle() * M, random.NextSingle() * M, 1);
+        Initialize(seed);
+        for (int start = 0; start < GlassSteps; start += BatchSize)
+        {
+            // Shorten the drift as the glass settles.
+            var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
+            Solve(cmd, BatchSize, 0.28f - (start / BatchSize) * 0.04f, 0.76f, start);
+            SubmitAndWait(cmd);
+        }
+
+        // Drop the relaxation velocities. Only the cosmological growing mode
+        // should contribute to the initial velocities of a new run.
+        var points = seed.AsSpan(0, Settings.Count);
+        ReadPositions(points);
+        return WebSeed.OrderGlass(points);
+    }
+
+    // Used during glass preparation and numerical checks, never in the render loop.
+    internal void ReadPositions(Span<Vector4> points)
+    {
+        if (points.Length != Count) throw new ArgumentException("Expected one position per particle.");
+        SDL_GPUTransferBufferCreateInfo info = new()
+        {
+            size = Count * 16, usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD
+        };
+        var read = Need(SDL_CreateGPUTransferBuffer(gpu, &info));
+        try
+        {
+            var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
+            var copy = Need(SDL_BeginGPUCopyPass(cmd));
+            SDL_GPUBufferRegion src = new() { buffer = particles, size = info.size };
+            SDL_GPUTransferBufferLocation dst = new() { transfer_buffer = read };
+            SDL_DownloadFromGPUBuffer(copy, &src, &dst);
+            SDL_EndGPUCopyPass(copy);
+            SubmitAndWait(cmd);
+            nint mapped = SDL_MapGPUTransferBuffer(gpu, read, false);
+            Check(mapped != 0);
+            try { new ReadOnlySpan<Vector4>((void*)mapped, Settings.Count).CopyTo(points); }
+            finally { SDL_UnmapGPUTransferBuffer(gpu, read); }
+        }
+        finally { SDL_ReleaseGPUTransferBuffer(gpu, read); }
+    }
+
+    void SubmitAndWait(SDL_GPUCommandBuffer* cmd)
+    {
+        var fence = Need(SDL_SubmitGPUCommandBufferAndAcquireFence(cmd));
+        try { Check(SDL_WaitForGPUFences(gpu, true, &fence, 1)); }
+        finally { SDL_ReleaseGPUFence(gpu, fence); }
     }
 
     public void AdvanceTo(int target)
     {
-        if (target < Step || target > WebSettings.Steps) throw new ArgumentOutOfRangeException(nameof(target));
+        if (target < Step) throw new ArgumentOutOfRangeException(nameof(target));
         while (Step < target)
         {
             var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
-            Advance(cmd, Math.Min(target - Step, 8));
-            var fence = Need(SDL_SubmitGPUCommandBufferAndAcquireFence(cmd));
-            Check(SDL_WaitForGPUFences(gpu, true, &fence, 1));
-            SDL_ReleaseGPUFence(gpu, fence);
+            Advance(cmd, (int)Math.Min(target - Step, BatchSize));
+            SubmitAndWait(cmd);
         }
     }
 
@@ -183,8 +265,8 @@ unsafe sealed class WebMesh : IDisposable
         Vector3 extent = Vector3.Abs(camera.Right) * ((width + 2) / pixels)
                        + Vector3.Abs(camera.Up) * ((height + 2) / pixels)
                        + Vector3.Abs(camera.Forward) * depth;
-        // The depth taper integrates to 0.85 of the slab. The 9x9 filter sums to 625.
-        float gain = 1.25f * exposure * pixels * pixels / (625 * 1024 * (float)Count * 0.85f * depth);
+        // The depth taper integrates to 0.85 of the slab. Mass is in units of 1/1024.
+        float densityScale = pixels * pixels / (1024 * (float)Count * 0.85f * depth);
         Parameters p = new()
         {
             Count = Count,
@@ -195,7 +277,8 @@ unsafe sealed class WebMesh : IDisposable
             Extent = new(extent / 2, 0),
             Width = width,
             Height = height,
-            Gain = gain
+            DensityScale = densityScale,
+            Exposure = 1.25f * exposure
         };
         Dispatch(cmd, Kernel.ClearGrid, words / 256);
         Dispatch(cmd, Kernel.Project, (Count + 127) / 128, p);

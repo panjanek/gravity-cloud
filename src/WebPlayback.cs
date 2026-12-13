@@ -11,9 +11,10 @@ sealed class WebPlayback
     double credit;
     public bool Paused { get; set; }
     public float Speed { get; set; } = 1;
-    public int? Target { get; private set; }
+    public long? Target { get; private set; }
+    public bool PauseAtOne { get; set; }
 
-    public void Seek(int step)
+    public void Seek(long step)
     {
         Target = step;
         Paused = true;
@@ -33,11 +34,18 @@ sealed class WebPlayback
         ResetTime();
     }
 
-    public int Next(int step, double seconds, int end = WebSettings.Steps)
+    public long StopAt(long step, int resolution, int profileSteps)
     {
-        if (Target is int target)
+        if (profileSteps > 0) return profileSteps;
+        // Only intercept a crossing. Resuming at the marker continues to the future.
+        return PauseAtOne && step < resolution && Target == null ? resolution : long.MaxValue;
+    }
+
+    public int Next(long step, double seconds, long end = long.MaxValue)
+    {
+        if (Target is long target)
         {
-            if (step < target) return Math.Min(target - step, 4);
+            if (step < target) return (int)Math.Min(target - step, 4);
             Target = null;
         }
         if (Paused || step >= end) return 0;
@@ -48,8 +56,10 @@ sealed class WebPlayback
         // Never repay a missed refresh with a double solve at 1x. It would miss
         // the next refresh too and lock the renderer into a 30 Hz feedback loop.
         int limit = Math.Clamp((int)Math.Ceiling(Speed), 1, 4);
-        credit = Math.Min(credit, limit + 0.5);
-        int steps = Math.Min((int)(credit + 0.25), Math.Min(limit, end - step));
+        // Event processing can move almost a whole frame between successive
+        // intervals. Bank one step across that jitter without raising the limit.
+        credit = Math.Min(credit, limit + 1);
+        int steps = (int)Math.Min((int)(credit + 0.25), Math.Min(limit, end - step));
         credit -= steps;
         return steps;
     }
@@ -58,10 +68,10 @@ sealed class WebPlayback
 sealed class WebProfile
 {
     readonly Stopwatch clock = new();
-    readonly List<(int Step, double Ms)> frames = [];
+    readonly List<(long Step, double Ms)> frames = [];
 
     public void Start() => clock.Start();
-    public void Frame(int step) => frames.Add((step, clock.Elapsed.TotalMilliseconds));
+    public void Frame(long step) => frames.Add((step, clock.Elapsed.TotalMilliseconds));
 
     public void Save(Options options, Renderer renderer, (uint Width, uint Height) size)
     {

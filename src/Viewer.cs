@@ -15,7 +15,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     Playback? playback;
     WebMesh? web;
     WebSettings webSettings = options.Web ?? new(1_000_000, options.Model.Seed);
-    readonly WebPlayback webClock = new() { Paused = options.Paused };
+    readonly WebPlayback webClock = new() { Paused = options.Paused, PauseAtOne = options.PauseAtOne };
     readonly WebProfile? webProfile = options.Web != null && options.ProfileSteps > 0 ? new() : null;
     bool useGpu = options.UseGpu, cloudPaused = options.Paused;
     double warmTheta = options.ThetaOverride ?? Options.DefaultTheta("warm", options.Fast);
@@ -23,7 +23,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     int action;
     float Speed => web != null ? webClock.Speed : playback!.Speed;
     bool Paused => web != null ? webClock.Paused : playback!.Paused;
-    int CurrentStep => web?.Step ?? state.Stats.Step;
+    long CurrentStep => web?.Step ?? state.Stats.Step;
     bool Profiling => options.ProfileSteps != 0;
     readonly LiveProfile? profile = options.ProfileSteps == 0 || options.Web != null ? null : new(options.ProfileSteps);
     ConfigWindow panel = null!;
@@ -34,7 +34,8 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     byte dragging;
     string message = "";
     double messageUntil;
-    int frames, lastStep, fps, rate;
+    long lastStep;
+    int frames, fps, rate;
     double since;
 
     public void Run()
@@ -118,11 +119,11 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     void RefreshPanel(double now) =>
         panel.Refresh(new(model, state.Stats, Paused, fullscreen, playback?.Tree?.Accelerator != null, Speed, color,
             particleSize, exposure, fps, rate, now < messageUntil ? message : "",
-            web?.Settings, web?.Step ?? 0, camera.Slice, depth, webClock.Target), now);
+            web?.Settings, web?.Step ?? 0, camera.Slice, depth, webClock.Target, webClock.PauseAtOne), now);
 
     void DrawWeb(WebMesh mesh, double now)
     {
-        int end = webProfile == null ? WebSettings.Steps : options.ProfileSteps;
+        long end = webClock.StopAt(mesh.Step, mesh.Settings.Resolution, options.ProfileSteps);
         int steps = webClock.Next(mesh.Step, now, end);
         while (action < options.Actions.Length && options.Actions[action].Step <= mesh.Step + steps)
             camera.Apply(options.Actions[action++], options.Width / (float)options.Height, []);
@@ -339,20 +340,24 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
         switch (control)
         {
             case Control.Pause:
-                if (mesh.Step == WebSettings.Steps)
-                {
-                    mesh.Rewind();
-                    ResetRates();
-                    webClock.Play(false);
-                }
-                else webClock.Play(!webClock.Paused);
+                webClock.Play(!webClock.Paused);
                 break;
             case Control.Step:
-                webClock.Seek(Math.Min(mesh.Step + 1, WebSettings.Steps));
+                webClock.Seek(mesh.Step + 1);
                 break;
             case Control.Progress:
                 if (value < mesh.Step) { mesh.Rewind(); ResetRates(); }
-                webClock.Seek((int)value);
+                webClock.Seek((long)value);
+                break;
+            case Control.Layout:
+                if (webSettings.Glass != (value == 0)) StartWeb(webSettings with { Glass = value == 0 });
+                break;
+            case Control.Resolution:
+                int resolution = WebSettings.Resolutions[(int)value];
+                if (webSettings.Resolution != resolution) StartWeb(webSettings with { Resolution = resolution });
+                break;
+            case Control.AtOne:
+                webClock.PauseAtOne = value == 0;
                 break;
             case Control.Speed: webClock.Speed = Math.Min((float)value, 4); break;
             case Control.Slice: camera.SetSlice((float)value); break;
@@ -365,7 +370,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 break;
             case Control.NewSeed: StartWeb(webSettings with { Seed = Random.Shared.Next() }); break;
             case Control.Restart:
-                webClock.Play(webClock.Paused && mesh.Step != WebSettings.Steps);
+                webClock.Play(webClock.Paused && mesh.Step != webSettings.Resolution);
                 mesh.Rewind();
                 ResetRates();
                 break;
@@ -386,9 +391,10 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     {
         if (web != null)
         {
-            if (web.Step == WebSettings.Steps) webClock.Play(false);
+            if (web.Step == webSettings.Resolution) webClock.Play(false);
             web.Dispose();
             web = null;
+            renderer.SetWebPacing(false);
             panel.ModeChanged();
         }
         StopCloud();
@@ -413,11 +419,12 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
         if (web == null)
         {
             StopCloud();
+            renderer.SetWebPacing(true);
             panel.ModeChanged();
             camera = Camera.Web(options.Slice);
             state = previous = new(0);
         }
-        webClock.Play(webClock.Paused && web?.Step != WebSettings.Steps);
+        webClock.Play(webClock.Paused && web?.Step != webSettings.Resolution);
         web?.Dispose();
         web = next;
         webSettings = settings;
@@ -427,7 +434,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     void ResetRates()
     {
         since = clock.Elapsed.TotalSeconds;
-        rate = frames = lastStep = fps = 0;
+        lastStep = rate = frames = fps = 0;
         dragging = 0;
     }
 }

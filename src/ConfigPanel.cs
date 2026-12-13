@@ -2,12 +2,12 @@ using SkiaSharp;
 
 namespace GravityCloud;
 
-readonly record struct SliderScale(double Value, double Low, double High, int Ticks, bool Linear = false)
+readonly record struct SliderScale(double Value, double Low, double High, long Ticks, bool Linear = false)
 {
     public float Position => (float)Math.Clamp(((Linear ? Value : Math.Log2(Value)) - Low)/(High-Low), 0, 1);
     public double FromPosition(float t)
     {
-        double v = Low + (High-Low) * Math.Round(Math.Clamp(t, 0, 1) * Ticks) / Ticks;
+        double v = Low + (High-Low) * Math.Round(Math.Clamp((double)t, 0, 1) * Ticks) / Ticks;
         return Linear ? Math.Round(v, 6) : Math.Pow(2, v);
     }
 }
@@ -15,6 +15,8 @@ readonly record struct SliderScale(double Value, double Low, double High, int Ti
 partial class ConfigWindow
 {
     readonly Dictionary<Control, SliderScale> sliders = [];
+    long timelineEnd;
+    int referenceStep;
     static readonly SKColor Ink = new(238, 244, 252), Muted = new(163, 180, 203), Accent = new(95, 231, 210),
         Dark = new(12, 21, 35), Line = new(47, 64, 86), Tile = new(26, 40, 60), Active = new(22, 62, 70),
         Amber = new(255, 195, 115);
@@ -35,7 +37,6 @@ partial class ConfigWindow
     void Draw(SKCanvas c, PanelState s)
     {
         bool web = s.Web != null;
-        bool finished = web && s.WebStep == WebSettings.Steps && s.Seeking == null;
         c.Clear(Dark);
         using var paint = new SKPaint { IsAntialias = true, StrokeCap = SKStrokeCap.Round, StrokeJoin = SKStrokeJoin.Round };
         using var regular = SKTypeface.FromFamilyName(Caption.Family);
@@ -99,7 +100,7 @@ partial class ConfigWindow
         SKColor status = s.Paused ? Amber : Accent;
         Fill(status);
         c.DrawCircle(249, 37, 3.3f, paint);
-        Text(finished ? "Complete" : s.Seeking != null ? "Seeking" : s.Paused ? "Paused" : "Running", 260, 42, 13, status, true);
+        Text(s.Seeking != null ? "Seeking" : s.Paused ? "Paused" : "Running", 260, 42, 13, status, true);
         Button(Control.Help, 338, 20, 34, 34);
         if (help) Icon(Cross, 355, 37, 19, Ink);
         else Text("?", 355, 43, 17, Ink, true, SKTextAlign.Center);
@@ -147,14 +148,14 @@ partial class ConfigWindow
             Text(label, x, 120, 11, Muted, true);
             Text(value, x, 143, 17, Ink, true);
         }
-        Metric(web ? "SCALE  a" : "TIME", (web ? WebSettings.Scale(s.WebStep) : s.Stats.Time).ToString("0.000"), 24);
-        Metric(web ? "REDSHIFT  z" : "STEP", web ? WebSettings.Redshift(s.WebStep).ToString("0.00") : s.Stats.Step.ToString("N0"), 113);
+        Metric(web ? "SCALE  a" : "TIME", s.Web?.ScaleLabel(s.WebStep) ?? s.Stats.Time.ToString("0.000"), 24);
+        Metric(web ? "REDSHIFT  z" : "STEP", s.Web?.Redshift(s.WebStep).ToString("0.00") ?? s.Stats.Step.ToString("N0"), 113);
         Metric("FPS", s.Fps.ToString(), 202);
         Metric("STEPS/S  ·  GOAL", $"{s.StepsPerSecond} / {60*s.Speed:0.#}", 267);
 
         Button(Control.Pause, 24, 158, 118, 40, primary: true);
         Icon(s.Paused ? Play : Pause, 46, 178, 18, Dark, 2.6f);
-        Text(finished ? "Replay" : s.Paused ? "Resume" : "Pause", 63, 183, 15, Dark, true);
+        Text(s.Paused ? "Resume" : "Pause", 63, 183, 15, Dark, true);
         (Control Id, string Path)[] tools = [(Control.Step, Step), (Control.Fit, Frame), (Control.Capture, Photo),
             (Control.Fullscreen, s.Fullscreen ? Shrink : Full)];
         for (int i = 0; i < tools.Length; ++i)
@@ -184,8 +185,8 @@ partial class ConfigWindow
         }
         else
         {
-            Text("Gravity", 24, 287, 15, Ink);
-            Right("GPU   ·   128³ particle mesh", 287, Muted);
+            Text("Initial layout", 24, 287, 15, Ink);
+            Choices(Control.Layout, 153, 265, ["Glass", "Lattice"], s.Web!.Glass ? 0 : 1);
         }
         Text("Particles", 24, 332, 15, Ink);
         Button(Control.Count, 181, 309, 191, 34, active: menu);
@@ -204,6 +205,12 @@ partial class ConfigWindow
             c.DrawLine(24, y, 372, y, paint);
             Stroke(Accent, 4);
             c.DrawLine(24, y, x, y, paint);
+            if (id == Control.Progress)
+            {
+                float marker = 24 + 348f * referenceStep / timelineEnd;
+                Stroke(Amber, 2);
+                c.DrawLine(marker, y-8, marker, y+8, paint);
+            }
             if (scale.Ticks <= 14)
             {
                 Fill(Dark);
@@ -212,24 +219,34 @@ partial class ConfigWindow
             if (Hot(t)) { Fill(Accent.WithAlpha(55)); c.DrawCircle(x, y, 13, paint); }
             Fill(Accent);
             c.DrawCircle(x, y, Hot(t) ? 8 : 7, paint);
-            Fill(Dark);
+            Fill(id == Control.Progress && scale.Value == referenceStep ? Amber : Dark);
             c.DrawCircle(x, y, 3, paint);
         }
 
         if (s.Web is { } settings)
         {
             double contrast = pressed.Id == Control.Contrast ? preview ?? settings.Contrast : settings.Contrast;
-            Slider(Control.Contrast, 373, "Initial contrast", $"{contrast:0.000}", new(contrast, 0.025, 0.2, 35, true));
-            Rule(418);
-            int step = pressed.Id == Control.Progress ? (int)(preview ?? s.WebStep) : s.Seeking ?? s.WebStep;
-            Slider(Control.Progress, 446, "Expansion", $"Step {step} / {WebSettings.Steps}", new(step, 0, WebSettings.Steps, WebSettings.Steps, true));
-            Slider(Control.Speed, 506, "Playback speed", $"{s.Speed:0.###}×", new(s.Speed, -3, 2, 5));
-            Rule(550);
-            Slider(Control.Slice, 577, "Slice center", $"{100*s.Slice:0}%", new(s.Slice, 0, 1, 100, true));
-            Slider(Control.Depth, 633, "Slice thickness", $"{100*s.Depth:0}%", new(s.Depth, 0.02, 1, 98, true));
-            Slider(Control.Exposure, 689, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
+            Slider(Control.Contrast, 367, "Initial contrast", $"{contrast:0.000}", new(contrast, 0.025, 0.2, 35, true));
+            Text("Steps to a = 1", 24, 429, 14, Ink);
+            Choices(Control.Resolution, 129, 407, ["256", "512", "1024", "2048"], Array.IndexOf(WebSettings.Resolutions, settings.Resolution));
+            Text("At a = 1", 24, 472, 15, Amber);
+            Choices(Control.AtOne, 129, 450, ["Pause", "Continue"], s.PauseAtOne ? 0 : 1);
+            if (referenceStep != settings.Resolution || (s.WebStep == 0 && s.Seeking == null))
+            {
+                referenceStep = settings.Resolution;
+                timelineEnd = 5 * referenceStep / 4;
+            }
+            if (pressed.Id != Control.Progress)
+                while (timelineEnd < Math.Max(s.WebStep, s.Seeking ?? 0)) timelineEnd *= 2;
+            long step = pressed.Id == Control.Progress ? (long)(preview ?? s.WebStep) : s.Seeking ?? s.WebStep;
+            Slider(Control.Progress, 507, "Expansion", $"Step {step:N0}", new(step, 0, timelineEnd, timelineEnd, true));
+            Slider(Control.Speed, 554, "Playback speed", $"{s.Speed:0.###}×", new(s.Speed, -3, 2, 5));
+            Rule(595);
+            Slider(Control.Slice, 617, "Slice center", $"{100*s.Slice:0}%", new(s.Slice, 0, 1, 100, true));
+            Slider(Control.Depth, 662, "Slice thickness", $"{100*s.Depth:0}%", new(s.Depth, 0.02, 1, 98, true));
+            Slider(Control.Exposure, 707, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
             Rule(733);
-            Text("Projected density", 24, 757, 13, Muted);
+            Text("GPU  ·  128³ mesh", 24, 757, 13, Muted);
             SKColor[] ramp = [new(10, 21, 46), new(26, 54, 105), new(52, 110, 178), new(107, 163, 209),
                 new(205, 198, 180), new(255, 216, 145), new(255, 251, 237)];
             Text("Low", 168, 757, 12, Muted);
@@ -270,7 +287,10 @@ partial class ConfigWindow
         {
             Control.Count or Control.CountOption => "Changing particle count restarts this preset.",
             Control.Contrast => "Release to restart with this fluctuation strength.",
-            Control.Progress => "Release to seek. Earlier steps replay from the seed.",
+            Control.Progress => "Release to seek. The gold tick marks a = 1.",
+            Control.Layout => "Glass breaks up particle rows. Changing restarts.",
+            Control.Resolution => "More steps slow expansion and refine integration.",
+            Control.AtOne => "Choose whether to pause at the gold tick.",
             Control.Slice => "Move the slice along the viewing direction.",
             Control.Depth => "Fraction of the box included in the projection.",
             Control.Theta or Control.Quality => "Larger θ is faster. Prefer 0.3 for At rest.",

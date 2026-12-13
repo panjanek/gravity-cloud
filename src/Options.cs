@@ -6,7 +6,8 @@ namespace GravityCloud;
 sealed record Options(Model Model, int Width, int Height, string Backend, bool Hud, bool Paused,
     int Color, float Exposure, int[] Steps, CameraAction[] Actions, string Output, int Benchmark,
     double? ThetaOverride, double? StepOverride, float ParticleSize, bool Fullscreen,
-    bool UseGpu, int ProfileSteps, int[] CompareSteps, WebSettings? Web, float Slice, float Depth, bool Fast)
+    bool UseGpu, int ProfileSteps, int[] CompareSteps, WebSettings? Web, float Slice, float Depth, bool Fast,
+    bool PauseAtOne)
 {
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -19,6 +20,8 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         Gravity Cloud
           --mode cloud|web    Isolated cloud (default) or GPU Cosmic Web
           --mode web --n 1000000|2097152|262144 --contrast 0.115 --slice 0.5 --depth 0.2
+          --layout glass|lattice --resolution 256|512|1024|2048    Steps from a=0.025 to a=1
+          --pause-at-one       Pause at a=1 instead of continuing automatically
           --fast    Use theta 0.8 for Warm and Spin, 0.3 for At rest
           --n 16384 --seed 42 --preset warm|cold|rotating --solver tree|direct
           --compute cpu|gpu    Barnes-Hut force calculation (default cpu)
@@ -40,6 +43,9 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         int seed = 42, w = 1280, h = 800, benchmark = 0, color = 1;
         string mode = "cloud";
         bool fast = false;
+        string layout = "glass";
+        int resolution = 512;
+        bool pauseAtOne = false;
         double contrast = WebSettings.DefaultContrast;
         float slice = 0.5f, depth = 0.2f;
         int workers = Math.Max(Environment.ProcessorCount - 2, 1);
@@ -62,6 +68,9 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 case "--mode": mode = Next(); break;
                 case "--n": count = int.Parse(Next()); break;
                 case "--fast": fast = true; break;
+                case "--layout": layout = Next(); break;
+                case "--resolution": resolution = int.Parse(Next()); break;
+                case "--pause-at-one": pauseAtOne = true; break;
                 case "--contrast": contrast = double.Parse(Next()); break;
                 case "--slice": slice = float.Parse(Next()); break;
                 case "--depth": depth = float.Parse(Next()); break;
@@ -104,15 +113,19 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         WebSettings? web = null;
         if (mode == "web")
         {
-            web = new(count ?? 1_000_000, seed, contrast);
+            if (layout is not ("glass" or "lattice") || !WebSettings.Resolutions.Contains(resolution))
+                throw new ArgumentException("Choose --layout glass or lattice and --resolution 256, 512, 1024 or 2048.");
+            web = new(count ?? 1_000_000, seed, contrast, resolution, layout == "glass");
             if (!WebSettings.Counts.Contains(web.Count) || !(contrast is >= 0.025 and <= 0.2)
                 || !(slice is >= 0 and <= 1) || !(depth is >= 0.02f and <= 1))
                 throw new ArgumentException("Web requires 262144, 1000000 or 2097152 particles, contrast 0.025–0.2, slice 0–1 and depth 0.02–1.");
-            if (compare.Length > 0 || benchmark > WebSettings.Steps || profile > WebSettings.Steps || steps.Any(i => i > WebSettings.Steps)
+            if (compare.Length > 0
                 || solver != "tree" || (args.Contains("--compute") && compute != "gpu") || theta != null || fast || dt != null)
-                throw new ArgumentException("Web uses GPU mesh gravity and fixed expansion steps. Use --capture-steps or --profile-steps up to 512.");
+                throw new ArgumentException("Web uses GPU mesh gravity. Use --resolution to set the expansion step.");
         }
         else if (mode != "cloud") throw new ArgumentException("Choose --mode cloud or --mode web.");
+        else if (args.Contains("--layout") || args.Contains("--resolution") || pauseAtOne)
+            throw new ArgumentException("Web initialization and expansion options require --mode web.");
         if (fast && (theta != null || solver != "tree")) throw new ArgumentException("Use --fast with tree gravity and no --theta override.");
         // Keep a separate small cloud ready when the initial mode is web.
         int n = web == null ? count ?? 16384 : 16384;
@@ -135,7 +148,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         return new(new(n, seed, preset, solver, opening, epsilon, step, workers),
             w, h, backend, hud ?? steps.Length == 0, paused, color, exposure,
             steps, actions.OrderBy(a => a.Step).ToArray(), output, benchmark, theta, dt, particleSize, fullscreen,
-            compute == "gpu", profile, compare, web, slice, depth, fast);
+            compute == "gpu", profile, compare, web, slice, depth, fast, pauseAtOne);
     }
 
     public static double DefaultStep(string preset) => preset == "cold" ? 1.0/2048 : 1.0/512;

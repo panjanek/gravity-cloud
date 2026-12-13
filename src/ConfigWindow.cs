@@ -10,12 +10,12 @@ enum Control
 {
     None, Help, Pause, Step, Fit, Fullscreen, Capture, NewSeed, Preset, Count, CountOption,
     Speed, Dt, Color, Size, Exposure, Compute, Mode, Quality, Theta,
-    Restart, Contrast, Progress, Slice, Depth
+    Restart, Contrast, Progress, Slice, Depth, Layout, Resolution, AtOne
 }
 
 record PanelState(Model Model, Diagnostics Stats, bool Paused, bool Fullscreen, bool UseGpu, float Speed,
     int Color, float Size, float Exposure, int Fps, int StepsPerSecond, string Message,
-    WebSettings? Web, int WebStep, float Slice, float Depth, int? Seeking);
+    WebSettings? Web, long WebStep, float Slice, float Depth, long? Seeking, bool PauseAtOne);
 
 unsafe sealed partial class ConfigWindow : IDisposable
 {
@@ -183,6 +183,8 @@ unsafe sealed partial class ConfigWindow : IDisposable
         {
             float t = Math.Clamp((x - pressed.Box.Left) / pressed.Box.Width, 0, 1);
             double value = sliders[pressed.Id].FromPosition(t);
+            if (pressed.Id == Control.Progress && value > 0 && Math.Abs(value - referenceStep) < timelineEnd * 0.012)
+                value = referenceStep;
             if (pressed.OnRelease && type != SDL_EVENT_MOUSE_BUTTON_UP) preview = value;
             else
             {

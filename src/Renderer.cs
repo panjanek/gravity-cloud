@@ -25,7 +25,9 @@ unsafe sealed class Renderer : IDisposable
     GpuWalk? walk;
     // Created on the main thread. The physics worker is joined before disposing this device.
     public GpuWalk Compute => walk ??= new GpuWalk(Backend);
-    public WebMesh CreateWeb(WebSettings settings) => new(gpu, format, settings);
+    // A relaxed particle load is independent of the cosmological perturbations.
+    readonly Dictionary<int, Vector3[]> glass = [];
+    public WebMesh CreateWeb(WebSettings settings) => new(gpu, format, settings, glass);
     public void WaitIdle() => Check(SDL_WaitForGPUIdle(gpu));
     public string Backend { get; }
 
@@ -59,6 +61,14 @@ unsafe sealed class Renderer : IDisposable
         SDL_GPUSamplerCreateInfo sample = new() { address_mode_u = clamp, address_mode_v = clamp, address_mode_w = clamp };
         sampler = Need(SDL_CreateGPUSampler(gpu, &sample));
         if (window == null) Resize((uint)options.Width, (uint)options.Height);
+    }
+
+    // Let the GPU queue one extra frame to absorb brief presentation stalls
+    // in the web solver. Return to SDL's default queue depth for the cloud.
+    public void SetWebPacing(bool enabled)
+    {
+        if (window != null && !SDL_SetGPUAllowedFramesInFlight(gpu, enabled ? 3u : 2u))
+            Console.Error.WriteLine($"Unable to adjust frames in flight: {SDL_GetError()}");
     }
 
     internal static SDL_GPUShaderFormat ShaderFormat(string backend) => backend switch

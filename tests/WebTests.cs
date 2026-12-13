@@ -16,7 +16,15 @@ public class WebTests
         Assert.That(web.Model.N, Is.EqualTo(16384));
         Assert.That(Options.Parse(["--mode", "web", "--n", "2097152", "--capture-steps", "0,512"]).Web!.Count,
             Is.EqualTo(2097152));
-        foreach (var args in new[] { "--compute cpu", "--fast", "--profile-steps 513", "--capture-steps 513",
+        Assert.That(web.Web!.Glass, Is.True);
+        Assert.That(web.PauseAtOne, Is.False);
+        var lattice = Options.Parse(["--mode", "web", "--layout", "lattice", "--pause-at-one",
+            "--resolution", "1024", "--capture-steps", "0,1024,1200"]);
+        Assert.That(lattice.Web!.Glass, Is.False);
+        Assert.That(lattice.PauseAtOne, Is.True);
+        Assert.That(lattice.Steps.Last(), Is.EqualTo(1200));
+        Assert.That(Options.Parse(["--mode", "web", "--profile-steps", "704"]).ProfileSteps, Is.EqualTo(704));
+        foreach (var args in new[] { "--compute cpu", "--fast", "--resolution 999", "--layout noise",
             "--depth 0", "--slice 1.1", "--contrast NaN", "--n 100", "--compare-steps 0" })
             Assert.Throws<ArgumentException>(() => Options.Parse(("--mode web " + args).Split(' ')));
     }
@@ -61,6 +69,20 @@ public class WebTests
     }
 
     [Test]
+    public void ClockKeepsOneSolvePerRefreshAcrossUnevenEventProcessing()
+    {
+        var clock = new WebPlayback();
+        int step = 0;
+        // A 60 Hz presentation cadence with alternating late and early input polls.
+        for (int i = 0; i < 120; i++)
+        {
+            double now = (i + (i % 2 == 0 ? 0 : 0.9)) / 60;
+            step += clock.Next(step, now);
+            Assert.That(step, Is.EqualTo(i + 1));
+        }
+    }
+
+    [Test]
     public void ClockLimitsCatchupAndStopsAtTheRequestedStep()
     {
         var clock = new WebPlayback();
@@ -78,21 +100,42 @@ public class WebTests
         Assert.That(clock.Target, Is.Null);
         clock.Play(false);
         clock.Speed = 4;
-        Assert.That(clock.Next(511, 5), Is.EqualTo(1));
-        Assert.That(clock.Next(512, 6), Is.Zero);
-        Assert.That(WebSettings.Scale(0), Is.EqualTo(0.025).Within(1e-12));
-        Assert.That(WebSettings.Redshift(512), Is.Zero);
+        Assert.That(clock.Next(511, 5, 512), Is.EqualTo(1));
+        Assert.That(clock.Next(512, 6, 512), Is.Zero);
+        Assert.That(clock.Next(512, 7), Is.EqualTo(4));
+        clock.PauseAtOne = true;
+        Assert.That(clock.Next(1022, 8, clock.StopAt(1022, 1024, 0)), Is.EqualTo(2));
+        Assert.That(clock.StopAt(1024, 1024, 0), Is.EqualTo(long.MaxValue));
+        Assert.That(clock.StopAt(0, 512, 700), Is.EqualTo(700));
+        clock.Seek(700);
+        Assert.That(clock.StopAt(510, 512, 0), Is.EqualTo(long.MaxValue));
+    }
+
+    [TestCase(256)]
+    [TestCase(512)]
+    [TestCase(1024)]
+    [TestCase(2048)]
+    public void ResolutionSetsTheReferenceEpochAndSupportsContinuedExpansion(int resolution)
+    {
+        var web = new WebSettings(262144, 42, Resolution: resolution);
+        Assert.That(web.Scale(0), Is.EqualTo(0.025).Within(1e-12));
+        Assert.That(web.Scale(resolution / 2), Is.EqualTo(Math.Sqrt(0.025)).Within(1e-12));
+        Assert.That(web.Redshift(resolution), Is.Zero);
+        Assert.That(web.Scale(2 * resolution), Is.EqualTo(40).Within(1e-12));
+        Assert.That(web.Redshift(2 * resolution), Is.Negative);
+        Assert.That(web.ScaleLabel(1_000_000), Does.Not.Contain("Infinity"));
+        Assert.That(double.IsFinite(web.LogScale(1_000_000)), Is.True);
     }
 
     [Test]
     public void SeedIsPeriodicRepeatableAndHasMatchingGrowingModeVelocities()
     {
-        var config = new WebSettings(262144, 42);
+        var config = new WebSettings(262144, 42, Resolution: 1024, Glass: false);
         var x = WebSeed.Bodies(config);
         var repeat = WebSeed.Bodies(config);
         var other = WebSeed.Bodies(config with { Seed = 43 });
         Assert.That(x[0], Is.Not.EqualTo(other[0]));
-        float stagger = (float)Math.Exp(-WebSettings.StepSize / 2);
+        float stagger = (float)Math.Exp(-config.StepSize / 2);
         for (int i = 0; i < config.Count; i += 1021)
         {
             Assert.That(x[i], Is.EqualTo(repeat[i]));
@@ -105,6 +148,69 @@ public class WebTests
             Vector4 v = x[i + config.Count];
             Assert.That(Vector4.Distance(v, new Vector4(displacement * stagger, 0)), Is.LessThan(2e-5));
         }
+    }
+
+    [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public unsafe void GpuWebGlassAndGrowthOnAllThreeAxes()
+    {
+        Renderer.Check(SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO));
+        try
+        {
+            const int m = WebSettings.Mesh, n = m * m * m;
+            string backend = Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto";
+            var options = Options.Parse(["--mode", "web", "--n", n.ToString(), "--resolution", "256",
+                "--size", "345x233", "--backend", backend]);
+            using var renderer = new Renderer(null, options);
+            using var web = renderer.CreateWeb(options.Web! with { Contrast = 0 });
+            var positions = new Vector4[n];
+            web.ReadPositions(positions);
+
+            // A lattice gives unit amplitude at its spacing. Independent random
+            // particles give an RMS count fluctuation of 1/sqrt(512) per bin.
+            int[] bins = new int[16 * 16 * 16];
+            Complex[] amplitude = new Complex[3];
+            foreach (var p in positions)
+            {
+                bins[(int)p.X / 8 + 16 * ((int)p.Y / 8 + 16 * ((int)p.Z / 8))]++;
+                for (int j = 0; j < 3; j++)
+                    amplitude[j] += Complex.FromPolarCoordinates(1, Math.Tau * p[j]);
+            }
+            double rms = Math.Sqrt(bins.Average(b => Math.Pow(b / 512.0 - 1, 2)));
+            double peak = amplitude.Max(a => a.Magnitude) / n;
+            TestContext.WriteLine($"Glass density RMS {rms:P3}, largest grid amplitude {peak:P3}");
+
+            // Three small longitudinal waves grow in proportion to a. This
+            // exercises packing of the real FFT rows and each Poisson axis.
+            var seed = new Vector4[2 * n];
+            float[] wave = Enumerable.Range(0, m).Select(i => (float)(0.025 * Math.Sin(Math.Tau * (i + 0.5) / m))).ToArray();
+            float stagger = (float)Math.Exp(-web.Settings.StepSize / 2);
+            static Vector4 Center(int i) => new(i % m + 0.5f, i / m % m + 0.5f, i / (m * m) + 0.5f, 1);
+            for (int i = 0; i < n; i++)
+            {
+                Vector4 d = new(wave[i % m], wave[i / m % m], wave[i / (m * m)], 0);
+                seed[i] = Center(i) + d;
+                seed[i + n] = d * stagger;
+            }
+            web.Initialize(seed);
+            web.AdvanceTo(48);
+            web.ReadPositions(positions);
+            double expected = Math.Exp(48 * web.Settings.StepSize);
+            for (int j = 0; j < 3; j++)
+            {
+                double signal = 0, power = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    double initial = seed[i][j] - Center(i)[j];
+                    signal += initial * (positions[i][j] - Center(i)[j]);
+                    power += initial * initial;
+                }
+                TestContext.WriteLine($"Axis {j} growth {signal / power:F6}, expected {expected:F6}");
+                Assert.That(signal / power, Is.EqualTo(expected).Within(0.02 * expected));
+            }
+            Assert.That(rms, Is.LessThan(0.03));
+            Assert.That(peak, Is.LessThan(0.02));
+        }
+        finally { SDL_Quit(); }
     }
 
     [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
