@@ -165,7 +165,20 @@ partial class ConfigWindow
         Button(Control.Count, 181, 296, 191, 39, active: menu);
         Text(s.Model.N.ToString("N0"), 196, 321, 16, Ink, true);
         Icon(Arrow, 351, 316, 17, Muted);
-        Rule(354);
+        bool tree = s.Model.Solver == "tree";
+        Text("Gravity", 24, 369, 15, Ink);
+        if (tree)
+        {
+            for (int i = 0; i < 2; ++i)
+            {
+                bool active = s.UseGpu == (i == 1);
+                float x = 181 + 98 * i;
+                Button(Control.Compute, x, 345, 93, 36, i, active);
+                Text(i == 0 ? "CPU" : "GPU", x + 46.5f, 368, 14, active ? Accent : Ink, true, SKTextAlign.Center);
+            }
+        }
+        else Right("CPU  ·  Direct", 369, Muted);
+        Rule(402);
 
         void Slider(Control id, float baseline, string label, string value, LogSlider scale)
         {
@@ -191,31 +204,31 @@ partial class ConfigWindow
             c.DrawCircle(x, y, 3, paint);
         }
 
-        Slider(Control.Speed, 383, "Playback speed", $"{s.Speed:0.###}×", new(s.Speed, -3, 4, 7));
+        Slider(Control.Speed, 431, "Playback speed", $"{s.Speed:0.###}×", new(s.Speed, -3, 4, 7));
         double denominator = 1/s.Model.Dt;
         string dt = denominator == Math.Round(denominator) && denominator <= 100000 ?
             $"1 / {denominator:0}" : s.Model.Dt.ToString("G5");
-        Slider(Control.Dt, 442, "Integration step", dt, new(s.Model.Dt, -13, -6, 7));
-        Rule(490);
-        Text("Color", 24, 532, 15, Ink);
+        Slider(Control.Dt, 490, "Integration step", dt, new(s.Model.Dt, -13, -6, 7));
+        Rule(538);
+        Text("Color", 24, 580, 15, Ink);
         string[] modes = ["Ice", "Speed", "Radial"];
         for (int i = 0; i < modes.Length; i++)
         {
             float x = 103 + i*91;
-            Button(Control.Color, x, 509, 87, 36, i, i == s.Color);
-            Text(modes[i], x + 43.5f, 532, 14, i == s.Color ? Accent : Ink, i == s.Color, SKTextAlign.Center);
+            Button(Control.Color, x, 557, 87, 36, i, i == s.Color);
+            Text(modes[i], x + 43.5f, 580, 14, i == s.Color ? Accent : Ink, i == s.Color, SKTextAlign.Center);
         }
-        Slider(Control.Size, 579, "Particle size", $"{s.Size:0.##}×", new(s.Size, -2, 1, 60));
-        Slider(Control.Exposure, 638, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
-        Rule(685);
-        var tree = s.Model.Solver == "tree";
-        Text(tree ? $"Barnes–Hut   θ {s.Model.Theta:0.##}" : "Direct gravity", 24, 709, 13, Muted);
-        Right($"{(tree ? "Est. " : "")}ΔE  {s.Stats.RelativeEnergyError:P3}", 709, Muted, 13);
+        Slider(Control.Size, 627, "Particle size", $"{s.Size:0.##}×", new(s.Size, -2, 1, 60));
+        Slider(Control.Exposure, 686, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
+        Rule(733);
+        Text(tree ? $"Barnes–Hut   θ {s.Model.Theta:0.##}" : "Direct gravity", 24, 757, 13, Muted);
+        Right($"{(tree ? "Est. " : "")}ΔE  {s.Stats.RelativeEnergyError:P3}", 757, Muted, 13);
 
         bool warning = s.Stats.MaxDriftOverEpsilon > 0.25;
         string hint = (pressed.Id != Control.None ? pressed.Id : hover.Id != Control.None ? hover.Id : focus.Id) switch
         {
             Control.Count or Control.CountOption => "Changing particle count restarts this preset.",
+            Control.Compute => "Switch the tree walk without restarting.",
             Control.Step => "Pause and advance one step  ·  Period",
             Control.Fit => "Fit cloud  ·  Home",
             Control.Fullscreen => "Toggle fullscreen  ·  F",
@@ -229,7 +242,7 @@ partial class ConfigWindow
             _ => "H   Hide controls      F   Fullscreen      F1   Help"
         };
         Text(s.Message != "" ? s.Message : warning ? "Large drift. Reduce the integration step." : hint,
-            24, 731, 13, warning ? Amber : s.Message != "" ? Accent : Muted);
+            24, 779, 13, warning ? Amber : s.Message != "" ? Accent : Muted);
 
         if (!menu)
         {

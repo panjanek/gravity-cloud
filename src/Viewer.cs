@@ -13,6 +13,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     Snapshot state = new(options.Model.N);
     Snapshot previous = new(options.Model.N);
     Playback playback = null!;
+    readonly LiveProfile? profile = options.ProfileSteps == 0 ? null : new(options.ProfileSteps);
     ConfigWindow panel = null!;
     Camera camera = new();
     int color = options.Color;
@@ -28,7 +29,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     {
         using var config = new ConfigWindow(window, options.Hud, Change);
         panel = config;
-        playback = new(model, state, options.Paused, options.Output);
+        playback = new(model, state, options.Paused, options.Output, SelectDevice(options.UseGpu), profile);
         try
         {
             if (options.Fullscreen) ToggleFullscreen();
@@ -38,6 +39,11 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 while (SDL_PollEvent(&e)) Handle(e);
                 if (!running) break;
                 playback.Read(ref state, ref previous);
+                if (playback.Tree is { FallbackReason: { } reason } tree)
+                {
+                    tree.FallbackReason = null;
+                    GpuUnavailable(reason);
+                }
                 double now = clock.Elapsed.TotalSeconds;
                 if (now - since >= 0.75)
                 {
@@ -47,7 +53,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                     lastStep = state.Stats.Step;
                     frames = 0;
                 }
-                panel.Refresh(new(model, state.Stats, playback.Paused, fullscreen, playback.Speed, color,
+                panel.Refresh(new(model, state.Stats, playback.Paused, fullscreen, playback.Tree?.Accelerator != null, playback.Speed, color,
                     particleSize, exposure, fps, rate, now < messageUntil ? message : ""), now);
                 if (save)
                 {
@@ -59,11 +65,37 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                     save = savePanel = false;
                     Notify("PNG and JSON saved");
                 }
-                else renderer.Draw(state, camera, color, exposure, particleSize, previous: playback.Paused ? null : previous);
+                else
+                {
+                    var size = renderer.Draw(state, camera, color, exposure, particleSize, previous: playback.Paused ? null : previous);
+                    if (profile != null)
+                    {
+                        if (size.Width > 0) profile.Frame(size);
+                        if (state.Stats.Step == profile.Target) running = false;
+                    }
+                }
                 ++frames;
             }
         }
         finally { playback.Dispose(); }
+        if (profile != null && state.Stats.Step == profile.Target) profile.Save(options, renderer.Backend);
+    }
+
+    GpuWalk? SelectDevice(bool useGpu)
+    {
+        if (!useGpu) return null;
+        try { return renderer.Compute; }
+        catch (InvalidOperationException e) when (profile == null)
+        {
+            GpuUnavailable(e.Message);
+            return null;
+        }
+    }
+
+    void GpuUnavailable(string reason)
+    {
+        Console.Error.WriteLine($"GPU gravity unavailable. Using CPU. {reason}");
+        Notify("GPU unavailable. Using CPU gravity.");
     }
 
     void Notify(string text)
@@ -175,8 +207,16 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     void Change(Control control, double value = 0)
     {
         panel.Invalidate();
+        if (profile != null)
+        {
+            Notify("Profiling at 1×. Settings are locked.");
+            return;
+        }
         switch (control)
         {
+            case Control.Compute:
+                if (playback.Tree is { } tree) tree.Accelerator = SelectDevice(value == 1);
+                break;
             case Control.Pause: playback.Paused = !playback.Paused; break;
             case Control.Step: playback.SingleStep(); break;
             case Control.Speed: playback.Speed = (float)value; break;
@@ -211,11 +251,12 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
         bool paused = playback.Paused;
         float speed = playback.Speed;
         playback.Dispose();
+        var gpu = playback.Tree?.Accelerator;
         model = settings;
         camera = new();
         state = new(model.N);
         previous = new(model.N);
-        playback = new(model, state, paused, options.Output, speed);
+        playback = new(model, state, paused, options.Output, gpu, profile, speed);
         since = clock.Elapsed.TotalSeconds;
         rate = frames = lastStep = 0;
         Notify("Restarted");

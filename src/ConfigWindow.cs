@@ -9,15 +9,15 @@ namespace GravityCloud;
 enum Control
 {
     None, Help, Pause, Step, Fit, Fullscreen, Capture, NewSeed, Preset, Count, CountOption,
-    Speed, Dt, Color, Size, Exposure
+    Speed, Dt, Color, Size, Exposure, Compute
 }
 
-record PanelState(Model Model, Diagnostics Stats, bool Paused, bool Fullscreen, float Speed,
+record PanelState(Model Model, Diagnostics Stats, bool Paused, bool Fullscreen, bool UseGpu, float Speed,
     int Color, float Size, float Exposure, int Fps, int StepsPerSecond, string Message);
 
 unsafe sealed partial class ConfigWindow : IDisposable
 {
-    const int Width = 396, Height = 744;
+    const int Width = 396, Height = 792;
     readonly SDL_Window* window;
     readonly SDL_Cursor* pointer;
     readonly Action<Control, double> change;

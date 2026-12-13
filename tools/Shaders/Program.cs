@@ -32,7 +32,12 @@ unsafe class Program
             string output = Path.Combine(dir, "Compiled", name);
             fixed (byte* entry = "main"u8, text = Encoding.UTF8.GetBytes(File.ReadAllText(path) + '\0'))
             {
-                var source = new Source { Text = text, Entry = entry, Stage = name.EndsWith(".vert") ? 0 : 1,
+                int stage = Path.GetExtension(name) switch
+                {
+                    ".vert" => 0, ".frag" => 1, ".comp" => 2,
+                    _ => throw new ArgumentException($"Unknown shader stage in {name}")
+                };
+                var source = new Source { Text = text, Entry = entry, Stage = stage,
                     Properties = 0, Include = null, Defines = null };
                 nuint size;
                 byte* spv = SDL_ShaderCross_CompileSPIRVFromHLSL(&source, &size);

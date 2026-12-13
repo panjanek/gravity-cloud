@@ -15,12 +15,14 @@ sealed class Simulation
     public Vec[] A { get; }
     public IGravity Gravity { get; }
     public Diagnostics Stats { get; private set; }
+    public double PotentialEnergy { get; private set; }
     readonly double initialEnergy;
 
-    public Simulation(Model model)
+    public Simulation(Model model, GpuWalk? gpu = null, bool allowFallback = false)
     {
         Model = model;
         Gravity = model.Solver == "tree" ? new Octree(model.N, model.Epsilon, model.Theta, model.Workers)
+                                         { Accelerator = gpu, AllowFallback = allowFallback }
                                          : new DirectGravity(model.Epsilon);
         var random = new Random(model.Seed);
         X = Sphere(random, model.N);
@@ -74,6 +76,7 @@ sealed class Simulation
 
     Diagnostics Measure(int step, double time, double u, double drift, double h)
     {
+        PotentialEnergy = u;
         double k = 0, mass = 1.0 / X.Length;
         Vec center = default, momentum = default, angular = default;
         for (int i = 0; i < X.Length; i++)
@@ -101,10 +104,12 @@ sealed class Snapshot(int n)
 {
     public readonly Body[] Bodies = new Body[n];
     public Diagnostics Stats;
+    public string Compute = "cpu";
     public long PublishedAt;
     public void Fill(Simulation sim)
     {
         Stats = sim.Stats;
+        Compute = sim.Gravity is Octree { UsedGpu: true } ? "gpu" : "cpu";
         for (int i = 0; i < Bodies.Length; ++i)
         {
             Vec x = sim.X[i], v = sim.V[i];

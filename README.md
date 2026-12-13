@@ -10,6 +10,7 @@ Install the .NET 10 SDK and start from this directory. Use Release for interacti
 
 ```sh
 dotnet run -c Release --project src
+dotnet run -c Release --project src -- --compute gpu --n 32768
 dotnet test GravityCloud.slnx -c Release -m:1
 ```
 
@@ -50,6 +51,8 @@ Try **3** to give the cloud a gentle spin, then **F** for fullscreen. Entering f
 
 The particle dropdown restarts the current preset with the same seed. It offers 1,024 to 131,072 bodies with Barnes–Hut and 128 to 8,192 with direct gravity. Selecting a preset restores its default integration step and opening angle unless overridden on the command line. **R** keeps the current settings.
 
+Select **CPU** or **GPU** in the **Gravity** row to switch the Barnes–Hut force calculation at the next evaluation. The switch preserves positions, velocities, camera, time and the original energy baseline. The selection survives restarts in this session. The default is CPU. The direct solver supports CPU only. If GPU compute initialization or dispatch fails, interactive playback reports the fallback and continues on the CPU. Automated runs fail on a GPU error so timings cannot silently include CPU work.
+
 **Playback speed** controls the requested number of steps per second from ⅛× to 16×. At 1× the target is 60. Compare STEPS/S with FPS to see whether physics keeps up. **Integration step** changes how much simulated time each future step advances, from 1/8192 to 1/64. For repeatable comparisons leave this fixed and use playback speed to slow down or speed up. Captures store the current step size without a history of slider adjustments.
 
 Color, apparent particle size and exposure affect only rendering. The camera remains live while paused. Interpolation smooths the live display between physics updates.
@@ -85,4 +88,21 @@ dotnet run -c Release --project src -- --benchmark 100 --workers 8 --theta 0.5
 dotnet run -c Release --project src -- --help
 ```
 
-The benchmark runs the CPU alone after five warm-up steps. Compare the same seed, solver and worker counts. See [the design](DESIGN.md), [the native traversal comparison](docs/native-comparison.md) and [the GPU tree traversal experiment](docs/gpu-walk.md) for measurements and tradeoffs.
+GPU gravity uses the same double-precision CPU tree and leapfrog integration. A single-precision compute shader evaluates accelerations and potential energy. A separate logical device on the same SDL backend keeps compute submissions independent of vsynced drawing. Node and particle buffers grow as needed and are reused across steps.
+
+## Measure performance and accuracy
+
+```sh
+dotnet run -c Release --project src -- --compute gpu --n 32768 --benchmark 100
+dotnet run -c Release --project src -- --compute gpu --n 32768 --profile-steps 1280 --out captures/gpu
+dotnet run -c Release --project src -- --compute cpu --n 32768 --profile-steps 1280 --out captures/cpu
+dotnet run -c Release --project src -- --n 32768 --compare-steps 0,256,512,640,768,850,960,1024,1152,1280 --out captures/check
+dotnet test tests -c Release --filter FullyQualifiedName~GpuGravityTests
+```
+
+- `--benchmark` measures simulation steps without rendering after five warm-up steps.
+- `--profile-steps` opens the live viewer, runs at 1× and exits. Leave the window visible. The resulting `profile.json` contains frame submission timestamps, per-step timings, estimated energy drift and a summary for the full run and the 240 steps around the minimum potential energy. Shorter profiles use all available steps.
+- `--compare-steps` evolves two simulations independently from the same seed. At each checkpoint it also evaluates the CPU tree and sampled direct forces on GPU-run positions. `comparison.json` reports relative RMS errors as fractions. Multiply by 100 for percentages. Each run replaces its report in the chosen output directory.
+- The explicit hardware test exercises device switches and buffer resizing. Set `GRAVITY_TEST_BACKEND` to select a different graphics API.
+
+See the [live GPU results](docs/gpu-results.md), [original design](DESIGN.md), [native traversal comparison](docs/native-comparison.md) and [initial shader experiment](docs/gpu-walk.md).

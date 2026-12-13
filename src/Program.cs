@@ -16,9 +16,9 @@ static unsafe class Program
         {
             if (args.Contains("--help")) { Console.WriteLine(Options.Usage); return 0; }
             var options = Options.Parse(args);
-            if (options.Benchmark > 0) { Benchmark(options); return 0; }
+            if (options.Benchmark > 0 && !options.UseGpu) { Benchmark(options); return 0; }
             Renderer.Check(SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO));
-            if (options.Steps.Length == 0)
+            if (options.Steps.Length == 0 && options.CompareSteps.Length == 0 && options.Benchmark == 0)
             {
                 window = SDL_CreateWindow("Gravity Cloud", options.Width, options.Height,
                     SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY);
@@ -27,7 +27,9 @@ static unsafe class Program
             }
             using var renderer = new Renderer(window, options);
             Console.WriteLine($"Gravity Cloud / {renderer.Backend} / {options.Model.N} bodies");
-            if (window == null) Capture(options, renderer);
+            if (options.Benchmark > 0) Benchmark(options, renderer.Compute);
+            else if (options.CompareSteps.Length > 0) AccuracyCheck.Run(options, renderer);
+            else if (window == null) Capture(options, renderer);
             else new Viewer(options, renderer, window).Run();
             return 0;
         }
@@ -47,7 +49,7 @@ static unsafe class Program
 
     static void Capture(Options o, Renderer renderer)
     {
-        var sim = new Simulation(o.Model);
+        var sim = new Simulation(o.Model, o.UseGpu ? renderer.Compute : null);
         var state = new Snapshot(o.Model.N);
         var camera = new Camera();
         int action = 0;
@@ -88,15 +90,15 @@ static unsafe class Program
         var size = renderer.Draw(state, camera, color, exposure, particleSize, prefix + ".png",
             caption: caption ? model : null);
         if (size.Width == 0) return;
-        var meta = new { model, state.Stats, camera, renderer.Backend, size.Width, size.Height, color, exposure,
+        var meta = new { model, state.Stats, state.Compute, camera, renderer.Backend, size.Width, size.Height, color, exposure,
             particleSize, hud = caption, estimatedEnergy = model.Solver == "tree" };
         File.WriteAllText(prefix + ".json", JsonSerializer.Serialize(meta, Options.Json));
         Console.WriteLine($"{prefix}.png   t={state.Stats.Time:F4}   relative dE={state.Stats.RelativeEnergyError:P4}");
     }
 
-    static void Benchmark(Options o)
+    static void Benchmark(Options o, GpuWalk? gpu = null)
     {
-        var sim = new Simulation(o.Model);
+        var sim = new Simulation(o.Model, gpu);
         for (int i = 0; i < 5; i++) Advance(sim, o.Output);
         var times = new double[o.Benchmark];
         double build = 0, walk = 0;
@@ -108,7 +110,7 @@ static unsafe class Program
             if (sim.Gravity is Octree tree) { build += tree.BuildMs; walk += tree.WalkMs; }
         }
         Array.Sort(times);
-        Console.WriteLine($"{sim.Model}\n{times.Length} steps / mean {times.Average():F2} ms " +
+        Console.WriteLine($"{sim.Model} / {(gpu == null ? "CPU" : "GPU")}\n{times.Length} steps / mean {times.Average():F2} ms " +
             $"median {times[times.Length/2]:F2} ms p95 {times[(int)Math.Ceiling(times.Length * 0.95)-1]:F2} ms " +
             $"({1000 / times.Average():F1} steps/s)");
         if (sim.Gravity is Octree)

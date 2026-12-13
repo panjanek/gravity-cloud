@@ -22,6 +22,9 @@ unsafe sealed class Renderer : IDisposable
     SDL_GPUTexture* hdr, output;
     uint width, height, pitch;
     uint particleBytes;
+    GpuWalk? walk;
+    // Created on the main thread. The physics worker is joined before disposing this device.
+    public GpuWalk Compute => walk ??= new GpuWalk(Backend);
     public string Backend { get; }
 
     const SDL_GPUTextureFormat Hdr = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
@@ -32,7 +35,7 @@ unsafe sealed class Renderer : IDisposable
         if (!success) throw new InvalidOperationException(SDL_GetError());
     }
 
-    static T* Need<T>(T* handle) where T : unmanaged
+    internal static T* Need<T>(T* handle) where T : unmanaged
     {
         Check(handle != null);
         return handle;
@@ -46,13 +49,7 @@ unsafe sealed class Renderer : IDisposable
                                             : SDL_CreateGPUDevice(formats, false, options.Backend));
         Backend = SDL_GetGPUDeviceDriver(gpu) ?? throw new InvalidOperationException(SDL_GetError());
         if (window != null) Check(SDL_ClaimWindowForGPUDevice(gpu, window));
-        format = Backend switch
-        {
-            "vulkan" => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV,
-            "metal" => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL,
-            "direct3d12" => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL,
-            _ => throw new InvalidOperationException($"Unexpected SDL backend {Backend}")
-        };
+        format = ShaderFormat(Backend);
         cloud = Pipeline("cloud", Hdr, true);
         screen = Pipeline("screen", Rgba, false);
         ResizeParticles(options.Model.N);
@@ -61,6 +58,14 @@ unsafe sealed class Renderer : IDisposable
         sampler = Need(SDL_CreateGPUSampler(gpu, &sample));
         if (window == null) Resize((uint)options.Width, (uint)options.Height);
     }
+
+    internal static SDL_GPUShaderFormat ShaderFormat(string backend) => backend switch
+    {
+        "vulkan" => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV,
+        "metal" => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL,
+        "direct3d12" => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL,
+        _ => throw new InvalidOperationException($"Unexpected SDL backend {backend}")
+    };
 
     void ResizeParticles(int count)
     {
@@ -75,18 +80,24 @@ unsafe sealed class Renderer : IDisposable
         particleBytes = bytes;
     }
 
-    SDL_GPUShader* Shader(string name, bool vertex, uint storage, uint uniforms, uint samplers)
+    internal static byte[] LoadShader(string name, SDL_GPUShaderFormat format)
     {
         string ext = format switch { SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV => "spv", SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL => "msl", _ => "dxil" };
-        string path = $"GravityCloud.Shaders.Compiled.{name}.{(vertex ? "vert" : "frag")}.{ext}";
+        string path = $"GravityCloud.Shaders.Compiled.{name}.{ext}";
         using var stream = typeof(Renderer).Assembly.GetManifestResourceStream(path) ?? throw new FileNotFoundException(path);
         byte[] bytes = new byte[stream.Length + 1]; // MSL needs a trailing zero
         stream.ReadExactly(bytes.AsSpan(0, (int)stream.Length));
+        return bytes;
+    }
+
+    SDL_GPUShader* Shader(string name, bool vertex, uint storage, uint uniforms, uint samplers)
+    {
+        byte[] bytes = LoadShader(name + (vertex ? ".vert" : ".frag"), format);
         fixed (byte* code = bytes, entry = format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL ? "main0"u8 : "main"u8)
         {
             SDL_GPUShaderCreateInfo info = new()
             {
-                code = code, code_size = (nuint)stream.Length, entrypoint = entry, format = format,
+                code = code, code_size = (nuint)(bytes.Length - 1), entrypoint = entry, format = format,
                 stage = vertex ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT,
                 num_storage_buffers = storage, num_uniform_buffers = uniforms, num_samplers = samplers
             };
@@ -268,6 +279,7 @@ unsafe sealed class Renderer : IDisposable
     public void Dispose()
     {
         SDL_WaitForGPUIdle(gpu);
+        walk?.Dispose();
         ReleaseTargets();
         SDL_ReleaseGPUBuffer(gpu, particles);
         SDL_ReleaseGPUTransferBuffer(gpu, upload);

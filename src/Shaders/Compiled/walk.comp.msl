@@ -1,0 +1,113 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Node
+{
+    float4 centerAndSide2;
+    uint start;
+    uint end;
+    uint next;
+    uint pad;
+};
+
+struct type_StructuredBuffer_Node
+{
+    Node _m0[1];
+};
+
+struct type_StructuredBuffer_v4float
+{
+    float4 _m0[1];
+};
+
+struct type_RWStructuredBuffer_v4float
+{
+    float4 _m0[1];
+};
+
+struct type_Config
+{
+    uint n;
+    uint used;
+    float theta2;
+    float eps2;
+};
+
+kernel void main0(constant type_Config& Config [[buffer(0)]], device type_StructuredBuffer_Node& nodes [[buffer(1)]], device type_StructuredBuffer_v4float& positions [[buffer(2)]], device type_RWStructuredBuffer_v4float& results [[buffer(3)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    do
+    {
+        if (gl_GlobalInvocationID.x >= Config.n)
+        {
+            break;
+        }
+        float4 _59;
+        _59 = float4(0.0);
+        float4 _60;
+        uint _63;
+        for (uint _62 = 0u; _62 < Config.used; _59 = _60, _62 = _63)
+        {
+            float3 _78 = nodes._m0[_62].centerAndSide2.xyz - positions._m0[gl_GlobalInvocationID.x].xyz;
+            uint _79 = _62 + 1u;
+            if (nodes._m0[_62].next == _79)
+            {
+                float4 _85;
+                _85 = _59;
+                float4 _86;
+                for (uint _88 = nodes._m0[_62].start; _88 < nodes._m0[_62].end; _85 = _86, _88++)
+                {
+                    if (gl_GlobalInvocationID.x != _88)
+                    {
+                        float3 _99 = positions._m0[_88].xyz - positions._m0[gl_GlobalInvocationID.x].xyz;
+                        float _104 = rsqrt(dot(_99, _99) + Config.eps2);
+                        _86 = _85 + (float4(_99 * (_104 * _104), -1.0) * _104);
+                    }
+                    else
+                    {
+                        _86 = _85;
+                    }
+                }
+                _60 = _85;
+                _63 = _79;
+            }
+            else
+            {
+                bool _117;
+                if (nodes._m0[_62].start <= gl_GlobalInvocationID.x)
+                {
+                    _117 = gl_GlobalInvocationID.x < nodes._m0[_62].end;
+                }
+                else
+                {
+                    _117 = false;
+                }
+                bool _127;
+                if (!_117)
+                {
+                    _127 = nodes._m0[_62].centerAndSide2.w >= (Config.theta2 * dot(_78, _78));
+                }
+                else
+                {
+                    _127 = true;
+                }
+                float4 _147;
+                if (_127)
+                {
+                    _147 = _59;
+                }
+                else
+                {
+                    float _137 = rsqrt(dot(_78, _78) + Config.eps2);
+                    _147 = _59 + (float4(_78 * (_137 * _137), -1.0) * (float(nodes._m0[_62].end - nodes._m0[_62].start) * _137));
+                }
+                _60 = _147;
+                _63 = _127 ? _79 : nodes._m0[_62].next;
+            }
+        }
+        results._m0[gl_GlobalInvocationID.x] = _59 / float4(float(Config.n));
+        break;
+    } while(false);
+}
+

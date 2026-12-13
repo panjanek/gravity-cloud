@@ -43,7 +43,7 @@ sealed class DirectGravity(double epsilon) : IGravity
 sealed class Octree(int count, double epsilon, double theta, int workers) : IGravity
 {
     // Preorder layout. Opening a node advances one entry. Accepting it skips its subtree.
-    struct Node
+    internal struct Node
     {
         public Vec Center;
         public double Side2;
@@ -59,6 +59,11 @@ sealed class Octree(int count, double epsilon, double theta, int workers) : IGra
     int used;
     public double BuildMs { get; private set; }
     public double WalkMs { get; private set; }
+    public bool UsedGpu { get; private set; }
+    // Read once per force evaluation. Switching devices leaves leapfrog's state intact.
+    public volatile GpuWalk? Accelerator;
+    public volatile string? FallbackReason;
+    public bool AllowFallback { get; init; }
 
     public double Compute(Vec[] x, Vec[] a)
     {
@@ -76,6 +81,30 @@ sealed class Octree(int count, double epsilon, double theta, int workers) : IGra
         Build(x, 0, ids.Length, default, half, 0);
         for (int i = 0; i < ids.Length; i++) sorted[i] = x[ids[i]];
         long built = Stopwatch.GetTimestamp();
+        BuildMs = Stopwatch.GetElapsedTime(start, built).TotalMilliseconds;
+        if (Accelerator is { } gpu)
+        {
+            try
+            {
+                double potential = gpu.Evaluate(nodes.AsSpan(0, used), sorted, ids, a, theta2, eps2);
+                UsedGpu = true;
+                WalkMs = Stopwatch.GetElapsedTime(built).TotalMilliseconds;
+                return potential;
+            }
+            catch (InvalidOperationException e) when (AllowFallback)
+            {
+                Accelerator = null;
+                FallbackReason = e.Message;
+            }
+        }
+        UsedGpu = false;
+        double result = EvaluateCpu(a);
+        WalkMs = Stopwatch.GetElapsedTime(built).TotalMilliseconds;
+        return result;
+    }
+
+    double EvaluateCpu(Vec[] a)
+    {
         const int block = 64;
         Parallel.For(0, (ids.Length + block - 1) / block, parallel, group =>
         {
@@ -84,8 +113,6 @@ sealed class Octree(int count, double epsilon, double theta, int workers) : IGra
         });
         double sum = 0;
         foreach (double u in potentials) sum += u;
-        BuildMs = Stopwatch.GetElapsedTime(start, built).TotalMilliseconds;
-        WalkMs = Stopwatch.GetElapsedTime(built).TotalMilliseconds;
         return -0.5 * sum / ids.Length / ids.Length;
     }
 

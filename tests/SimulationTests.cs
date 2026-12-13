@@ -8,6 +8,21 @@ public class SimulationTests
     static Model Warm(int n, int seed = 42) => new(n, seed, "warm", "tree", 0.5, 0.02, 1.0/512, 4);
 
     [Test]
+    public void ComputeChoiceAndRunModesAreValidated()
+    {
+        Assert.That(Options.Parse([]).UseGpu, Is.False);
+        var gpu = Options.Parse(["--compute", "gpu", "--profile-steps", "1280"]);
+        Assert.That(gpu.UseGpu, Is.True);
+        Assert.That(gpu.ProfileSteps, Is.EqualTo(1280));
+        var compare = Options.Parse(["--compare-steps", "18,0,9,18"]);
+        Assert.That(compare.CompareSteps, Is.EqualTo(new[] { 0, 9, 18 }));
+        Assert.Throws<ArgumentException>(() => Options.Parse(["--compute", "bad"]));
+        Assert.Throws<ArgumentException>(() => Options.Parse(["--compute", "gpu", "--solver", "direct"]));
+        Assert.Throws<ArgumentException>(() => Options.Parse(["--profile-steps", "10", "--paused"]));
+        Assert.Throws<ArgumentException>(() => Options.Parse(["--capture-steps", "0", "--compare-steps", "5"]));
+    }
+
+    [Test]
     public void RotationAddsSpinWithoutTranslatingTheCenterOrChangingEnergy()
     {
         var warm = new Simulation(Warm(4096));

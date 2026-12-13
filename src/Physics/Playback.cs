@@ -9,6 +9,8 @@ sealed class Playback : IDisposable
     readonly Thread worker;
     readonly AutoResetEvent wake = new(false);
     readonly Simulation sim;
+    readonly LiveProfile? profile;
+    public Octree? Tree => sim.Gravity as Octree;
     readonly string output;
     Snapshot pending, next;
     bool available;
@@ -24,9 +26,11 @@ sealed class Playback : IDisposable
         set => Volatile.Write(ref stepSize, value);
     }
 
-    public Playback(Model model, Snapshot visible, bool paused, string output, float speed = 1)
+    public Playback(Model model, Snapshot visible, bool paused, string output, GpuWalk? gpu,
+                    LiveProfile? profile, float speed = 1)
     {
-        sim = new(model);
+        this.profile = profile;
+        sim = new(model, gpu, allowFallback: profile == null);
         this.output = output;
         visible.Fill(sim);
         pending = new(model.N);
@@ -61,6 +65,7 @@ sealed class Playback : IDisposable
         try
         {
             var clock = Stopwatch.StartNew();
+            profile?.Start();
             double due = 0;
             while (!stop)
             {
@@ -75,13 +80,16 @@ sealed class Playback : IDisposable
                 }
                 double period = 1 / (60.0 * Speed);
                 due = Math.Max(due + period, now - period);
+                long start = Stopwatch.GetTimestamp();
                 Program.Advance(sim, output, StepSize);
                 next.Fill(sim);
+                profile?.Step(sim, start, next.PublishedAt);
                 lock (gate)
                 {
                     (next, pending) = (pending, next);
                     available = true;
                 }
+                if (profile != null && sim.Stats.Step == profile.Target) return;
             }
         }
         catch (Exception error) { failure = error; }

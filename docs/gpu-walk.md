@@ -1,6 +1,6 @@
 # Can we double the particle count?
 
-**Target 32,768 bodies at 60 physics steps/s and 60 rendered frames/s.** Keep the current integration step and opening angle for each preset. At 1× this gives each physics step 16.67 ms. The current desktop app uses CPU gravity and GPU drawing. This separate Direct3D 12 experiment moves the Barnes–Hut force calculation to the Intel GPU while retaining the CPU tree builder.
+**Target 32,768 bodies at 60 physics steps/s and 60 rendered frames/s.** This note describes the original standalone experiment before integration. See the [live application results](gpu-results.md) for measurements with rendering, integration and controls active. At 1× each physics step has 16.67 ms. The experiment moves the Barnes–Hut force calculation to the Intel GPU while retaining the CPU tree builder.
 
 ## Measurements
 

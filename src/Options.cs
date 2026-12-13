@@ -5,7 +5,8 @@ namespace GravityCloud;
 
 sealed record Options(Model Model, int Width, int Height, string Backend, bool Hud, bool Paused,
     int Color, float Exposure, int[] Steps, CameraAction[] Actions, string Output, int Benchmark,
-    double? ThetaOverride, double? StepOverride, float ParticleSize, bool Fullscreen)
+    double? ThetaOverride, double? StepOverride, float ParticleSize, bool Fullscreen,
+    bool UseGpu, int ProfileSteps, int[] CompareSteps)
 {
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -17,13 +18,16 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
     public const string Usage = """
         Gravity Cloud
           --n 16384 --seed 42 --preset warm|cold|rotating --solver tree|direct
+          --compute cpu|gpu    Barnes-Hut force calculation (default cpu)
           --theta 0.5 --epsilon 0.02 --dt 0.001953125 --workers 12
           --size 1280x800 --backend auto|vulkan|direct3d12|metal
           --color ice|speed|radial --exposure 1 --particle-size 1
           --paused --fullscreen --no-config    H toggles the controls window
           --hud    Add a caption to automated captures
           --capture-steps 0,64,128 --camera orbit-test.json --out captures
-          --benchmark 30     Run CPU steps without a window
+          --benchmark 30     Time simulation steps without rendering
+          --profile-steps 1280    Run the live viewer at 1x, save timings and exit
+          --compare-steps 0,512,768,1280    Compare CPU and GPU trajectories and forces
         Press F1 for controls in the live window.
         """;
 
@@ -32,7 +36,9 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         int n = 16384, seed = 42, w = 1280, h = 800, benchmark = 0, color = 1;
         int workers = Math.Max(Environment.ProcessorCount - 2, 1);
         string backend = "auto", preset = "warm", solver = "tree", output = "captures";
-        int[] steps = [];
+        int[] steps = [], compare = [];
+        int profile = 0;
+        string compute = "cpu";
         CameraAction[] actions = [];
         bool? hud = null;
         bool paused = false, fullscreen = false;
@@ -49,6 +55,9 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 case "--seed": seed = int.Parse(Next()); break;
                 case "--preset": preset = Next(); break;
                 case "--solver": solver = Next(); break;
+                case "--compute": compute = Next(); break;
+                case "--profile-steps": profile = int.Parse(Next()); break;
+                case "--compare-steps": compare = Next().Split(',').Select(int.Parse).Distinct().Order().ToArray(); break;
                 case "--theta": theta = double.Parse(Next()); break;
                 case "--epsilon": epsilon = double.Parse(Next()); break;
                 case "--dt": dt = double.Parse(Next()); break;
@@ -81,6 +90,11 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         }
         double step = dt ?? DefaultStep(preset);
         double opening = theta ?? DefaultTheta(preset);
+        if (compute is not ("cpu" or "gpu") || (solver == "direct" && (compute == "gpu" || compare.Length > 0)))
+            throw new ArgumentException("Use --compute cpu or gpu. GPU compute requires --solver tree.");
+        if (profile < 0 || compare.Any(i => i < 0) || (profile > 0 && paused)
+            || new[] { profile, benchmark, steps.Length, compare.Length }.Count(x => x > 0) > 1)
+            throw new ArgumentException("Choose one run mode. Live profiling requires unpaused playback.");
         if (n is < 2 or > 4000000 || workers is < 1 or > 1024 || w is < 64 or > 16384 || h is < 64 or > 16384
             || !(opening is > 0 and <= 2 && epsilon is >= 1e-9 and <= 10 && step is > 0 and <= 1)
             || !(exposure is > 0 and <= 100) || color < 0 || benchmark < 0 || steps.Any(s => s < 0)
@@ -92,7 +106,8 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
             throw new ArgumentException("Use --capture-steps and nonnegative camera step numbers for replay.");
         return new(new(n, seed, preset, solver, opening, epsilon, step, workers),
             w, h, backend, hud ?? steps.Length == 0, paused, color, exposure,
-            steps, actions.OrderBy(a => a.Step).ToArray(), output, benchmark, theta, dt, particleSize, fullscreen);
+            steps, actions.OrderBy(a => a.Step).ToArray(), output, benchmark, theta, dt, particleSize, fullscreen,
+            compute == "gpu", profile, compare);
     }
 
     public static double DefaultStep(string preset) => preset == "cold" ? 1.0/2048 : 1.0/512;
