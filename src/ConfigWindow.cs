@@ -11,7 +11,8 @@ enum Control
     None, Help, Pause, Step, Fit, Fullscreen, Capture, Export, NewSeed, Preset, Count, CountOption,
     Speed, Dt, Color, Size, Exposure, Compute, Mode, Quality, Theta,
     Restart, Contrast, Progress, Slice, Depth, Layout, Resolution, AtOne, Mesh, SliceMode, Field, Radius,
-    ShellRadius, ShellThickness, FilamentEmphasis
+    ShellRadius, ShellThickness, FilamentEmphasis, GalaxyTab, Halo, Refine, Track, SeekDisk, Birth,
+    DiskRadius, DiskThickness, DiskTilt, DiskAzimuth, Spin, WebLight, DiskLight
 }
 
 record PanelState(Model Model, Diagnostics Stats, bool Paused, bool Fullscreen, bool UseGpu, float Speed,
@@ -29,8 +30,11 @@ unsafe sealed partial class ConfigWindow : IDisposable
     {
         public bool IsSlider => Id is Control.Speed or Control.Dt or Control.Size or Control.Exposure
             or Control.Theta or Control.Contrast or Control.Progress or Control.Slice or Control.Depth or Control.Radius
-            or Control.ShellRadius or Control.ShellThickness or Control.FilamentEmphasis;
-        public bool OnRelease => Id is Control.Contrast or Control.Progress;
+            or Control.ShellRadius or Control.ShellThickness or Control.FilamentEmphasis
+            or Control.Birth or Control.DiskRadius or Control.DiskThickness or Control.DiskTilt
+            or Control.DiskAzimuth or Control.Spin or Control.WebLight or Control.DiskLight;
+        public bool OnRelease => Id is Control.Contrast or Control.Progress or Control.Birth or Control.DiskRadius
+            or Control.DiskThickness or Control.DiskTilt or Control.DiskAzimuth or Control.Spin;
     }
 
     readonly List<Target> targets = [];
@@ -38,6 +42,7 @@ unsafe sealed partial class ConfigWindow : IDisposable
     double? preview;
     bool help, menu, dirty = true;
     int selected;
+    int galaxyTab;
     int[] counts = [];
     double lastUpdate = -1;
     SKBitmap? bitmap;
@@ -209,6 +214,7 @@ unsafe sealed partial class ConfigWindow : IDisposable
         dirty = true;
         switch (hit.Id)
         {
+            case Control.GalaxyTab: galaxyTab = hit.Value; focus = default; break;
             case Control.Help: ToggleHelp(); break;
             case Control.Count: menu = !menu; break;
             case Control.CountOption: menu = false; focus = default; change(Control.Count, hit.Value); break;

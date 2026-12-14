@@ -9,18 +9,31 @@ sealed record SceneConfig(string Mode = "cloud", int Seed = 42, int? Particles =
     string? Layout = null, int? GravityMesh = null, int? InitialField = null,
     double? InitialContrast = null, int? StepsToOne = null,
     string? Preset = null, string? Compute = null, string? Solver = null,
-    double? Theta = null, double? Epsilon = null, double? Dt = null, int? Workers = null)
+    double? Theta = null, double? Epsilon = null, double? Dt = null, int? Workers = null,
+    GalaxySettings? Galaxy = null)
 {
     public static SceneConfig From(Model m, WebSettings? web, bool gpu) => web != null
-        ? new("web", web.Seed, web.Count, web.Glass ? "glass" : "lattice", web.Mesh,
-            web.Field, web.Contrast, web.Resolution)
+        ? new(web.Galaxy == null ? "web" : "galaxy", web.Seed, web.Count, web.Glass ? "glass" : "lattice", web.Mesh,
+            web.Field, web.Contrast, web.Resolution, Galaxy: web.Galaxy)
         : new("cloud", m.Seed, m.N, Preset: m.Preset, Compute: gpu ? "gpu" : "cpu",
             Solver: m.Solver, Theta: m.Theta, Epsilon: m.Epsilon, Dt: m.Dt, Workers: m.Workers);
 }
 
+sealed record StepKey(double Time, double Step);
+
 sealed record TimelineConfig(decimal Duration = 30, int Fps = 60,
     double? StartScale = null, double? EndScale = null, string? Progression = null,
-    double? StartTime = null, double? EndTime = null, int? StartStep = null, int? EndStep = null);
+    double? StartTime = null, double? EndTime = null, int? StartStep = null, int? EndStep = null,
+    StepKey[]? StepKeys = null)
+{
+    public static TimelineConfig ForExport(long step, double? exactStep)
+    {
+        var result = new TimelineConfig();
+        if (exactStep is double s && s > 0 && s <= int.MaxValue && s != step)
+            return result with { StepKeys = [new(0, 0), new((double)result.Duration, s)] };
+        return result with { EndStep = step is > 0 and <= int.MaxValue ? (int)step : null };
+    }
+}
 
 sealed record ImageConfig(int Width = 1920, int Height = 1080, float? Exposure = null,
     string? View = null, float? Radius = null, float? Slice = null, float? Depth = null,

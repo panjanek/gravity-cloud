@@ -1,6 +1,6 @@
 # Gravity Cloud
 
-A desktop 3D gravity simulator with two modes. **Isolated cloud** uses a double-precision CPU integrator and switchable CPU or GPU Barnes–Hut gravity. **Cosmic Web** evolves a periodic, expanding volume entirely on the GPU. SDL3 displays the result and a separate control panel.
+A desktop 3D gravity simulator with three modes. **Isolated cloud** uses a double-precision CPU integrator and switchable CPU or GPU Barnes–Hut gravity. **Cosmic Web** evolves a periodic, expanding volume on the GPU. **[Galaxy](docs/galaxy.md)** follows one halo in the web and adds a rotating disk of massless tracers. SDL3 displays the result and a separate control panel.
 
 ![16,384 rotating particles at step 880](docs/rotating.png)
 
@@ -15,6 +15,7 @@ dotnet run -c Release --project src
 dotnet run -c Release --project src -- --compute gpu --n 65536
 dotnet run -c Release --project src -- --compute gpu --fast --n 196608
 dotnet run -c Release --project src -- --mode web
+dotnet run -c Release --project src -- --mode galaxy
 dotnet test GravityCloud.slnx -c Release -m:1
 ```
 
@@ -55,6 +56,7 @@ Try **3** to give the cloud a gentle spin or **4** to switch to Cosmic Web. Swit
 | `[` and `]` | Halve or double the requested playback rate |
 | 1, 2 or 3 | Restart with warm velocities, at rest or with spin |
 | 4 | Switch to Cosmic Web |
+| 5 | Switch to Galaxy |
 | R or Shift+R | Replay this seed or generate a new one |
 | C | Cycle speed, radial motion and ice colors in cloud mode |
 | Minus or equals | Adjust exposure |
@@ -76,6 +78,14 @@ Select **CPU** or **GPU** in the **Gravity** row to switch the Barnes–Hut forc
 **Playback speed** controls the requested number of steps per second from ⅛× to 16×. At 1× the target is 60. The panel shows achieved steps/s alongside the goal. **Integration step** changes how much simulated time each future step advances, from 1/8192 to 1/64. For repeatable comparisons leave this fixed and use playback speed to slow down or speed up. Captures store the current step size without a history of slider adjustments.
 
 Color, apparent particle size and exposure affect only rendering. The camera remains live while paused. Interpolation smooths the live display between physics updates.
+
+### Galaxy
+
+Press **5** and let the web form, or choose **Jump to disk** to seek ahead and pause. **Halo & camera** selects the target, local gravity resolution and tracking. **Rotating disk** adjusts the disk's orientation, size and initial rotation. Both tabs have independent controls for web and disk light.
+
+The simulation inserts a smooth disk with an assigned spin. The evolving gravity field then bends and winds it. See [how Galaxy works](docs/galaxy.md) and the [88-second movie configuration](examples/galaxy.json).
+
+![Tidal arms in the seed 42 encounter](docs/galaxy.png)
 
 ### Cosmic Web
 

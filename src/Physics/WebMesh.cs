@@ -6,14 +6,15 @@ using static GravityCloud.Renderer;
 namespace GravityCloud;
 
 // All passes share the renderer's device and queue. The initial conditions are
-// retained in the upload buffer for rewind. No readbacks during evolution.
-unsafe sealed class WebMesh : IDisposable
+// retained in the upload buffer for rewind. Only Galaxy reads back tracking
+// samples during evolution.
+unsafe sealed partial class WebMesh : IDisposable
 {
     uint M;
     uint Cells => M * M * M;
     const uint GroupsPerRow = 32768;
     const int GlassSteps = 40, BatchSize = 8;
-    enum Kernel { ClearGrid, Deposit, SampleDensity, ForwardFFT, InverseFFT, Gradient, Advance, Project, Shade }
+    enum Kernel { ClearGrid, Deposit, SampleDensity, ForwardFFT, InverseFFT, Gradient, Advance, Project, Shade, Gather, Galaxy }
     readonly SDL_GPUComputePipeline*[] pipelines = new SDL_GPUComputePipeline*[Enum.GetValues<Kernel>().Length];
     readonly SDL_GPUDevice* gpu;
     readonly bool offline;
@@ -22,7 +23,7 @@ unsafe sealed class WebMesh : IDisposable
     SDL_GPUBuffer* field;
     uint capacity;
     bool densityReady;
-    public WebSettings Settings { get; }
+    public WebSettings Settings { get; private set; }
     public long Step { get; private set; }
     uint Count => (uint)Settings.Count;
     uint Bytes => Count * 32;
@@ -35,7 +36,7 @@ unsafe sealed class WebMesh : IDisposable
         public Vector4 Center, Right, Down, Normal, Extent;
         public uint Width, Height;
         public float DensityScale, Exposure;
-        public Vector4 Shell;
+        public Vector4 Shell, Layer;
     }
 
     public WebMesh(SDL_GPUDevice* device, SDL_GPUShaderFormat format, WebSettings settings,
@@ -65,17 +66,22 @@ unsafe sealed class WebMesh : IDisposable
                 glassCache.Add(settings.Count, glass);
             }
             SetMesh(mesh, format);
+            if (settings.Galaxy != null) PrepareGalaxy(format);
             Initialize(WebSeed.Bodies(settings, glass));
         }
         catch { Dispose(); throw; }
     }
 
-    void SetMesh(uint size, SDL_GPUShaderFormat format)
+    void SetMesh(uint size, SDL_GPUShaderFormat format, SDL_GPUComputePipeline*[]? local = null)
     {
-        if (M == size) return;
-        M = size;
+        if (local == null && M == size) return;
+        if (local == null) M = size;
+        var target = local ?? pipelines;
         foreach (Kernel k in Enum.GetValues<Kernel>())
         {
+            if (local != null && k is not (Kernel.Deposit or Kernel.Advance or Kernel.Gradient or Kernel.InverseFFT or Kernel.ForwardFFT))
+                continue;
+            if (Settings.Galaxy == null && k is Kernel.Gather or Kernel.Galaxy) continue;
             if (pipelines[(int)k] != null && k is Kernel.ClearGrid or Kernel.Shade) continue;
             string name = k switch
             {
@@ -83,7 +89,9 @@ unsafe sealed class WebMesh : IDisposable
                 Kernel.Project when offline => "projectOffline",
                 _ => k.ToString()
             };
-            string prefix = M == 256 && k is not (Kernel.ClearGrid or Kernel.Shade) ? "web256" : "web";
+            string prefix = size == 256 && k is not (Kernel.ClearGrid or Kernel.Shade or Kernel.Gather or Kernel.Galaxy)
+                ? "web256" : "web";
+            if (local != null && (size == 32 || k is Kernel.Deposit or Kernel.Advance)) prefix = $"local{size}";
             byte[] bytes = LoadShader($"{prefix}.{char.ToLowerInvariant(name[0])}{name[1..]}.comp", format);
             fixed (byte* code = bytes, entry = format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL ? "main0"u8 : "main"u8)
             {
@@ -95,29 +103,29 @@ unsafe sealed class WebMesh : IDisposable
                     entrypoint = entry,
                     threadcount_x = k switch
                     {
-                        Kernel.Shade => 16,
+                        Kernel.Shade or Kernel.Galaxy => 16,
                         Kernel.ClearGrid => 256,
-                        Kernel.ForwardFFT or Kernel.InverseFFT => M / 2,
+                        Kernel.ForwardFFT or Kernel.InverseFFT => size / 2,
                         _ => 128
                     },
-                    threadcount_y = k == Kernel.Shade ? 16u : 1,
+                    threadcount_y = k is Kernel.Shade or Kernel.Galaxy ? 16u : 1,
                     threadcount_z = 1,
                     num_readwrite_storage_buffers = BufferCount(k),
-                    num_readwrite_storage_textures = k == Kernel.Shade ? 1u : 0,
-                    num_readonly_storage_buffers = k == Kernel.Shade ? 1u : 0,
+                    num_readwrite_storage_textures = k is Kernel.Shade or Kernel.Galaxy ? 1u : 0,
+                    num_readonly_storage_buffers = k is Kernel.Shade or Kernel.Galaxy ? 1u : 0,
                     num_uniform_buffers = k is Kernel.ClearGrid or Kernel.Gradient ? 0u : 1
                 };
                 var next = Need(SDL_CreateGPUComputePipeline(gpu, &info));
-                if (pipelines[(int)k] != null) SDL_ReleaseGPUComputePipeline(gpu, pipelines[(int)k]);
-                pipelines[(int)k] = next;
+                if (target[(int)k] != null) SDL_ReleaseGPUComputePipeline(gpu, target[(int)k]);
+                target[(int)k] = next;
             }
         }
     }
 
     static uint BufferCount(Kernel k) => k switch
     {
-        Kernel.Shade => 0,
-        Kernel.Deposit or Kernel.SampleDensity or Kernel.Advance or Kernel.Project => 2,
+        Kernel.Shade or Kernel.Galaxy => 0,
+        Kernel.Deposit or Kernel.SampleDensity or Kernel.Advance or Kernel.Project or Kernel.Gather => 2,
         _ => 1
     };
 
@@ -161,16 +169,18 @@ unsafe sealed class WebMesh : IDisposable
         SDL_EndGPUCopyPass(copy);
         Check(SDL_SubmitGPUCommandBuffer(cmd));
         Step = 0;
+        ResetGalaxy();
         densityReady = false;
     }
 
-    void Dispatch(SDL_GPUCommandBuffer* cmd, Kernel k, uint groups, Parameters parameters = default)
+    void Dispatch(SDL_GPUCommandBuffer* cmd, Kernel k, uint groups, Parameters parameters = default,
+        SDL_GPUComputePipeline*[]? local = null, SDL_GPUBuffer* bodies = null)
     {
         SDL_GPUStorageBufferReadWriteBinding* buffers = stackalloc SDL_GPUStorageBufferReadWriteBinding[2];
         buffers[0] = new() { buffer = field };
-        buffers[1] = new() { buffer = particles };
+        buffers[1] = new() { buffer = bodies == null ? particles : bodies };
         var pass = Need(SDL_BeginGPUComputePass(cmd, null, 0, buffers, BufferCount(k)));
-        SDL_BindGPUComputePipeline(pass, pipelines[(int)k]);
+        SDL_BindGPUComputePipeline(pass, (local ?? pipelines)[(int)k]);
         if (k is not (Kernel.ClearGrid or Kernel.Gradient))
             SDL_PushGPUComputeUniformData(cmd, 0, (nint)(&parameters), k == Kernel.Project ? (uint)sizeof(Parameters) : 32);
         // D3D12 limits each dispatch dimension to 65535 groups. Only the
@@ -183,6 +193,12 @@ unsafe sealed class WebMesh : IDisposable
         }
         else SDL_DispatchGPUCompute(pass, groups, 1, 1);
         SDL_EndGPUComputePass(pass);
+        // Tracers sample exactly the same force passes. They never deposit mass.
+        if (k == Kernel.Advance && diskActive && bodies == null)
+        {
+            parameters.Count = (uint)Settings.Galaxy!.Tracers;
+            Dispatch(cmd, k, (parameters.Count + 127) / 128, parameters, local, disk);
+        }
     }
 
     public void Advance(SDL_GPUCommandBuffer* cmd, int steps, bool cacheDensity)
@@ -190,6 +206,7 @@ unsafe sealed class WebMesh : IDisposable
         if (steps < 0) throw new ArgumentOutOfRangeException(nameof(steps));
         float dt = (float)Settings.StepSize;
         if (steps == 0) return;
+        if (Settings.Galaxy != null) throw new InvalidOperationException("Use AdvanceTo for Galaxy mode.");
         Solve(cmd, steps, dt, MathF.Exp(-0.5f * dt), cacheDensity: cacheDensity);
         densityReady = cacheDensity;
         Step += steps;
@@ -200,6 +217,7 @@ unsafe sealed class WebMesh : IDisposable
         Parameters p = new() { Count = Count, Dt = dt, Decay = decay };
         for (int i = 0; i < steps; i++)
         {
+            if (tracking) GalaxyKick(cmd, i, dt, decay, ref p);
             // Shift the mesh between repulsive steps to prevent the glass
             // acquiring a preferred phase within each cell. Each stride is
             // coprime to GlassSteps, visiting every phase once on that axis.
@@ -252,27 +270,32 @@ unsafe sealed class WebMesh : IDisposable
         return WebSeed.OrderGlass(points);
     }
 
-    // Used during glass preparation and numerical checks, never in the render loop.
+    // Used during glass preparation and numerical checks.
     internal void ReadPositions(Span<Vector4> points)
     {
         if (points.Length != Count) throw new ArgumentException("Expected one position per particle.");
+        Download(particles, points);
+    }
+
+    void Download(SDL_GPUBuffer* source, Span<Vector4> points)
+    {
         SDL_GPUTransferBufferCreateInfo info = new()
         {
-            size = Count * 16, usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD
+            size = (uint)points.Length * 16, usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD
         };
         var read = Need(SDL_CreateGPUTransferBuffer(gpu, &info));
         try
         {
             var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
             var copy = Need(SDL_BeginGPUCopyPass(cmd));
-            SDL_GPUBufferRegion src = new() { buffer = particles, size = info.size };
+            SDL_GPUBufferRegion src = new() { buffer = source, size = info.size };
             SDL_GPUTransferBufferLocation dst = new() { transfer_buffer = read };
             SDL_DownloadFromGPUBuffer(copy, &src, &dst);
             SDL_EndGPUCopyPass(copy);
             SubmitAndWait(cmd);
             nint mapped = SDL_MapGPUTransferBuffer(gpu, read, false);
             Check(mapped != 0);
-            try { new ReadOnlySpan<Vector4>((void*)mapped, Settings.Count).CopyTo(points); }
+            try { new ReadOnlySpan<Vector4>((void*)mapped, points.Length).CopyTo(points); }
             finally { SDL_UnmapGPUTransferBuffer(gpu, read); }
         }
         finally { SDL_ReleaseGPUTransferBuffer(gpu, read); }
@@ -287,7 +310,8 @@ unsafe sealed class WebMesh : IDisposable
 
     public void AdvanceTo(int target, CancellationToken cancel = default, bool cacheDensity = false)
     {
-        if (target < Step) throw new ArgumentOutOfRangeException(nameof(target));
+        if (target < ExactStep) throw new ArgumentOutOfRangeException(nameof(target));
+        if (Settings.Galaxy != null) { AdvanceGalaxy(target, cancel); return; }
         while (Step < target)
         {
             cancel.ThrowIfCancellationRequested();
@@ -300,9 +324,15 @@ unsafe sealed class WebMesh : IDisposable
     public void Project(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* output, uint width, uint height,
                         Camera camera, float depth, float exposure, float rewindFraction = 0)
     {
+        double sampleStep = ExactStep - rewindFraction;
+        float diskLight = 0;
+        var shellCenter = camera.Pivot;
+        HaloView halo = default;
+        if (tracking) camera = FrameGalaxy(camera, sampleStep, ref exposure, out diskLight, out halo);
         // Reuse FFT storage for the projected histogram. Round up the last clear group.
-        uint alignment = width * height > 65535 * 256 ? GroupsPerRow * 256 : 256;
-        uint words = (width * height + alignment - 1) & ~(alignment - 1);
+        uint pixelsNeeded = width * height * (diskLight > 0 ? 2u : 1u);
+        uint alignment = pixelsNeeded > 65535 * 256 ? GroupsPerRow * 256 : 256;
+        uint words = (pixelsNeeded + alignment - 1) & ~(alignment - 1);
         EnsureCapacity(words);
         float pixels = height / camera.ViewHeight;
         Vector3 normal = camera.SliceNormal;
@@ -326,7 +356,7 @@ unsafe sealed class WebMesh : IDisposable
                 normal = camera.Forward;
                 // Fade in density weighting while the initially uniform web
                 // develops. Linear growth is proportional to a / a_initial.
-                double growth = Settings.Scale(Step - rewindFraction) / Settings.Scale(0);
+                double growth = Settings.Scale(sampleStep) / Settings.Scale(0);
                 float t = (float)Math.Min(1, Settings.Contrast * growth / 0.75);
                 float emphasis = layer.Emphasis * t * t * (3 - 2*t);
                 shell = new(layer.Radius, 2 / layer.Thickness, emphasis, 0.456f * halfDepth / layer.Thickness);
@@ -370,16 +400,27 @@ unsafe sealed class WebMesh : IDisposable
             Normal = new(normal, offset),
             Extent = new(extent, sphere ? -1 : radius),
             Shell = shell,
+            Layer = Vector4.UnitW,
             Width = width,
             Height = height,
             DensityScale = densityScale,
             Exposure = 1.25f * exposure
         };
         Dispatch(cmd, Kernel.ClearGrid, words / 256);
-        Dispatch(cmd, Kernel.Project, (Count + 127) / 128, p);
+        if (halo.Blend > 0) ProjectApproach(cmd, camera.Pivot, shellCenter, halo, ref p);
+        else Dispatch(cmd, Kernel.Project, (Count + 127) / 128, p);
+        if (diskLight > 0) ProjectDisk(cmd, camera, pixels, diskLight, ref p);
+        // The disk takes the second filter channel at birth. Ease the web
+        // onto the shared broad filter first to avoid a one-frame focus jump.
+        if (tracking)
+        {
+            float blend = Ease(1 + (sampleStep - Birth) * 512 / (10 * Settings.Resolution));
+            float filterRadius = offline ? Math.Clamp(MathF.Round(height / 100f), 2, 16) : 8;
+            p.Layer = new(blend, filterRadius, 0, 0);
+        }
         SDL_GPUStorageTextureReadWriteBinding rw = new() { texture = output };
         var pass = Need(SDL_BeginGPUComputePass(cmd, &rw, 1, null, 0));
-        SDL_BindGPUComputePipeline(pass, pipelines[(int)Kernel.Shade]);
+        SDL_BindGPUComputePipeline(pass, pipelines[(int)(diskLight > 0 ? Kernel.Galaxy : Kernel.Shade)]);
         var histogram = field;
         SDL_BindGPUComputeStorageBuffers(pass, 0, &histogram, 1);
         SDL_PushGPUComputeUniformData(cmd, 0, (nint)(&p), (uint)sizeof(Parameters));
@@ -389,6 +430,7 @@ unsafe sealed class WebMesh : IDisposable
 
     public void Dispose()
     {
+        DisposeGalaxy();
         if (initial != null) SDL_ReleaseGPUTransferBuffer(gpu, initial);
         if (field != null) SDL_ReleaseGPUBuffer(gpu, field);
         if (particles != null) SDL_ReleaseGPUBuffer(gpu, particles);

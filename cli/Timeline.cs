@@ -10,6 +10,7 @@ sealed class Timeline
     public readonly double Duration, FirstStep, LastStep;
     readonly WebSettings? linearWeb;
     readonly double firstScale, lastScale;
+    readonly StepKey[]? keys;
 
     public Timeline(RenderRequest request)
     {
@@ -24,7 +25,18 @@ sealed class Timeline
         var web = request.Options.Web;
         bool scales = t.StartScale.HasValue || t.EndScale.HasValue || t.Progression != null;
         bool times = t.StartTime.HasValue || t.EndTime.HasValue;
-        if (t.StartStep.HasValue || t.EndStep.HasValue)
+        if (t.StepKeys is { } path)
+        {
+            if (times || scales || t.StartStep != null || t.EndStep != null || path.Length < 2 ||
+                path.Any(k => k == null || !double.IsFinite(k.Time) || !double.IsFinite(k.Step)) ||
+                path[0].Time != 0 || path[^1].Time != Duration ||
+                path.Zip(path.Skip(1)).Any(pair => pair.First.Time >= pair.Second.Time || pair.First.Step > pair.Second.Step))
+                throw new ArgumentException("Use stepKeys alone with increasing times from 0 to duration and nondecreasing steps.");
+            keys = path;
+            FirstStep = path[0].Step;
+            LastStep = path[^1].Step;
+        }
+        else if (t.StartStep.HasValue || t.EndStep.HasValue)
         {
             if (times || scales || t.EndStep == null)
                 throw new ArgumentException("Use an end step and optional start step without times or scales.");
@@ -61,6 +73,15 @@ sealed class Timeline
         double u = Count == 1 ? 0 : (double)index / (Count - 1);
         double step = linearWeb == null ? double.Lerp(FirstStep, LastStep, u)
             : StepAtScale(linearWeb, double.Lerp(firstScale, lastScale, u));
+        if (keys != null)
+        {
+            double time = u * Duration;
+            int i = 1;
+            while (i+1 < keys.Length && keys[i].Time < time) i++;
+            var a = keys[i-1];
+            var b = keys[i];
+            step = double.Lerp(a.Step, b.Step, (time - a.Time)/(b.Time - a.Time));
+        }
         // Avoid doing a whole extra solve for an integer landing a few ulps high.
         if (Math.Abs(step - Math.Round(step)) < 1e-9) step = Math.Round(step);
         return (u * Duration, step);

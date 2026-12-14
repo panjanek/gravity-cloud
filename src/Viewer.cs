@@ -15,6 +15,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     Playback? playback;
     WebMesh? web;
     WebSettings webSettings = options.Web ?? new(WebSettings.DefaultCount, options.Model.Seed);
+    GalaxySettings galaxySettings = options.Web?.Galaxy ?? new();
     readonly WebPlayback webClock = new() { Paused = options.Paused, PauseAtOne = options.PauseAtOne };
     readonly WebProfile? webProfile = options.Web != null && options.ProfileSteps > 0 ? new() : null;
     bool useGpu = options.UseGpu, cloudPaused = options.Paused;
@@ -86,7 +87,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 RefreshPanel(now);
                 if (save)
                 {
-                    string name = $"{(web == null ? "cloud" : "web")}-{DateTime.Now:yyyyMMdd-HHmmss-fff}";
+                    string name = $"{(web == null ? "cloud" : web.Settings.Galaxy == null ? "web" : "galaxy")}-{DateTime.Now:yyyyMMdd-HHmmss-fff}";
                     if (web != null) Program.SaveWeb(renderer, options.Output, name, web, camera, depth, exposure);
                     else Program.Save(renderer, options.Output, name, model, state, camera, color, exposure, particleSize);
                     if (savePanel && panel.Visible)
@@ -129,6 +130,13 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     {
         long end = webClock.StopAt(mesh.Step, mesh.Settings.Resolution, options.ProfileSteps);
         int steps = webClock.Next(mesh.Step, now, end);
+        // After halo selection, show each small gravity tick instead of
+        // blocking the UI for all six substeps of an expansion step.
+        if (mesh.Settings.Galaxy != null && steps > 0 && webClock.Target == null)
+        {
+            mesh.AdvanceGalaxy(Math.Min(end, mesh.ExactStep + steps * mesh.Tick), default);
+            steps = 0;
+        }
         while (action < options.Actions.Length && options.Actions[action].Step <= mesh.Step + steps)
             camera.Apply(options.Actions[action++], options.Width / (float)options.Height, []);
         var size = renderer.DrawWeb(mesh, steps, camera, depth, exposure);
@@ -267,6 +275,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             case Key.SDLK_2: Change(Control.Preset, 1); break;
             case Key.SDLK_3: Change(Control.Preset, 2); break;
             case Key.SDLK_4: Change(Control.Mode, 1); break;
+            case Key.SDLK_5: Change(Control.Mode, 2); break;
             case Key.SDLK_R:
                 Change((key.mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0 ? Control.NewSeed : Control.Restart);
                 break;
@@ -284,11 +293,9 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
         switch (control)
         {
             case Control.Mode:
-                if ((value == 1) != (web != null))
-                {
-                    if (value == 1) StartWeb(webSettings);
-                    else StartCloud(model);
-                }
+                if (value == 0 && web != null) StartCloud(model);
+                else if (value != 0 && (web == null || (value == 2) != (web.Settings.Galaxy != null)))
+                    StartWeb(webSettings with { Galaxy = value == 2 ? galaxySettings : null });
                 return;
             case Control.Preset:
                 string preset = value switch { 0 => "warm", 1 => "cold", _ => "rotating" };
@@ -322,7 +329,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             var job = new RenderConfig
             {
                 Simulation = SceneConfig.From(model, web?.Settings, playback?.Tree?.Accelerator != null),
-                Timeline = new(EndStep: CurrentStep is > 0 and <= int.MaxValue ? (int)CurrentStep : null),
+                Timeline = TimelineConfig.ForExport(CurrentStep, web?.ExactStep),
                 Render = ImageConfig.From(w, h, exposure, false, camera, depth, color, particleSize),
                 Camera = CameraConfig.From(camera),
                 Output = new(Path.GetFullPath(Path.Combine(options.Output, name)))
@@ -372,6 +379,47 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
 
     void ChangeWeb(WebMesh mesh, Control control, double value)
     {
+        if (webSettings.Galaxy is { } g)
+        {
+            if (control == Control.SeekDisk)
+            {
+                int target = g.Birth(webSettings.Resolution) + webSettings.Resolution * 20 / 512;
+                if (mesh.ExactStep > target) { mesh.Rewind(); ResetRates(); }
+                webClock.Seek(target);
+                return;
+            }
+            if (control == Control.Refine && (value == 1) != g.Refine)
+            {
+                StartWeb(webSettings with { Galaxy = g with { Refine = value == 1 } });
+                return;
+            }
+            var next = control switch
+            {
+                Control.Halo => g with { Halo = 1 + (int)value },
+                Control.Track => g with { Follow = value == 1 },
+                Control.Birth => g with { BirthStep = (int)value },
+                Control.DiskRadius => g with { DiskRadius = (float)value },
+                Control.DiskThickness => g with { Thickness = (float)value },
+                Control.DiskTilt => g with { Tilt = (float)value },
+                Control.DiskAzimuth => g with { Azimuth = (float)value },
+                Control.Spin => g with { Spin = (float)value },
+                Control.WebLight => g with { WebLight = (float)value },
+                Control.DiskLight => g with { DiskLight = (float)value },
+                _ => g
+            };
+            if (next != g)
+            {
+                if (mesh.ChangeGalaxy(next))
+                {
+                    webClock.Play(true);
+                    ResetRates();
+                    Notify("Rewound · Jump to disk to preview");
+                }
+                galaxySettings = next;
+                webSettings = mesh.Settings;
+                return;
+            }
+        }
         switch (control)
         {
             case Control.Pause:
@@ -381,7 +429,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 webClock.Seek(mesh.Step + 1);
                 break;
             case Control.Progress:
-                if (value < mesh.Step) { mesh.Rewind(); ResetRates(); }
+                if (value < mesh.ExactStep) { mesh.Rewind(); ResetRates(); }
                 webClock.Seek((long)value);
                 break;
             case Control.Layout:
@@ -464,6 +512,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             Notify("Unable to start GPU particle mesh.");
             return;
         }
+        bool switchMode = (web?.Settings.Galaxy != null) != (settings.Galaxy != null);
         if (web == null)
         {
             StopCloud();
@@ -471,6 +520,21 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             panel.ModeChanged();
             camera = options.WebCamera();
             state = previous = new(0);
+        }
+        if (switchMode)
+        {
+            panel.ModeChanged();
+            camera = settings.Galaxy != null
+                ? (options.Web?.Galaxy != null ? options.WebCamera() : Camera.Web(view: WebView.Shell))
+                : (options.Web?.Galaxy == null ? options.WebCamera() : Camera.Web());
+        }
+        if (settings.Galaxy != null) galaxySettings = settings.Galaxy;
+        else if (settings.Resolution != webSettings.Resolution && galaxySettings.BirthStep is int birth)
+        {
+            // The resolution picker lives on the Web tab. Keep the chosen
+            // birth epoch valid when switching back to Galaxy after a change.
+            int scaled = (int)Math.Ceiling((double)birth * settings.Resolution / webSettings.Resolution);
+            galaxySettings = galaxySettings with { BirthStep = scaled };
         }
         webClock.Play(webClock.Paused && web?.Step != webSettings.Resolution);
         web?.Dispose();

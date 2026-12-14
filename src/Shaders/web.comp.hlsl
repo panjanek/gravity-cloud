@@ -1,6 +1,9 @@
 // Mesh spacing = 1. Periodic matter-only universe, time = log(a).
 // RW buffers retained on the GPU between compute passes.
-#ifdef FINE_MESH
+#ifdef REDUCED
+#define M REDUCED
+#define LOGM REDUCED_LOG
+#elif defined(FINE_MESH)
 #define M 256
 #define LOGM 8
 #else
@@ -23,6 +26,11 @@ cbuffer Uniforms : register(b0, space2) {
     uint width, height;
     float densityScale, exposure;
     float4 shell; // radius, 2 / thickness, filament emphasis, peak weight (zero outside Shell)
+#ifdef project
+    float4 layer; // xyz from projection pivot to visibility center, w = histogram gain
+#else
+    float4 sampling; // x = transition to disk filter, y = its radius
+#endif
 #else
     float4 meshOffset; // xyz in cells, w = +1 for gravity or -1 for glass
 #endif
@@ -51,15 +59,39 @@ void clearGrid(uint2 id : SV_DispatchThreadID) {
     // Large grids use multiple rows of 32768 groups (see WebMesh.Dispatch).
     field[id.x + id.y * (32768 * 256)] = 0;
 }
+// A small, spatially distributed sample for the CPU halo tracker. This
+// reuses the temporary mesh storage between solves.
+[numthreads(128,1,1)]
+void gather(uint i:SV_DispatchThreadID) {
+    uint j=i*axis;
+    if(j>=count)return;
+    uint4 p=asuint(particles[j]);
+    field[4*i]=p.x;
+    field[4*i+1]=p.y;
+    field[4*i+2]=p.z;
+    field[4*i+3]=p.w;
+}
 [numthreads(128,1,1)]
 void deposit(uint i : SV_DispatchThreadID) {
     if(i>=count) return;
     float3 x=particles[i].xyz+meshOffset.xyz;
+#ifdef LOCAL
+    // Both patches use the same parent-space window. Dt holds the local
+    // scale, Decay the parent period and meshOffset.w the signed kick.
+    float3 d=particles[i].xyz-meshOffset.xyz;
+    d-=decay*round(d/decay);
+    float mask=1-smoothstep(9.0,13.8,length(d));
+    if(mask==0) return;
+    x=particles[i].xyz*dt;
+#endif
     uint3 base=(uint3)floor(x);
     float3 t=frac(x);
     [unroll] for(uint j=0;j<8;j++){
         uint3 b=corner(j);
         uint mass=uint(round(massUnits()*weight(b,t)));
+#ifdef LOCAL
+        mass=uint(round(massUnits()*weight(b,t)*mask));
+#endif
         InterlockedAdd(field[2*cell(base+b)],mass);
     }
 }
@@ -178,13 +210,25 @@ void gradient(uint2 id:SV_DispatchThreadID){
 void advance(uint i:SV_DispatchThreadID){
     if(i>=count)return;
     float3 x=particles[i].xyz;
+#ifdef LOCAL
+    float3 d=x-meshOffset.xyz;
+    d-=decay*round(d/decay);
+    float mask=1-smoothstep(9.0,13.8,length(d));
+    if(mask==0)return;
+    uint3 base=(uint3)floor(x*dt);
+    float3 t=frac(x*dt), g=0;
+#else
     uint3 base=(uint3)floor(x+meshOffset.xyz);
     float3 t=frac(x+meshOffset.xyz), g=0;
+#endif
     [unroll] for(uint j=0;j<8;j++){
         uint3 b=corner(j);
         uint a=cell(base+b);
         g+=weight(b,t)*asfloat(uint3(field[2*S+a],field[3*S+a],field[4*S+a]));
     }
+#ifdef LOCAL
+    particles[count+i]=float4(particles[count+i].xyz+mask*meshOffset.w*g,0);
+#else
     // Glass relaxation reverses the force before the displacement field is applied.
     float3 v=particles[count+i].xyz*decay+meshOffset.w*2*(1-decay)*g;
     x+=dt*v;
@@ -193,6 +237,7 @@ void advance(uint i:SV_DispatchThreadID){
     x-=step(M,x)*M;
     particles[i]=float4(x,particles[i].w);
     particles[count+i]=float4(v,0);
+#endif
 }
 
 #elif defined(project)
@@ -226,7 +271,12 @@ void project(uint i : SV_DispatchThreadID) {
         float depth = extent.w < 0 ? length(delta) : abs(dot(delta, normal.xyz));
         if (depth >= center.w) continue;
         float weightZ = 1 - smoothstep(0.7 * center.w, center.w, depth);
-        if (shell.w > 0) {
+        if (shell.w > 0 && shell.x == 0) {
+            // At the tracked halo, brightness falls off monotonically with
+            // distance to the core and is independent of the viewing angle.
+            float d = depth*shell.y;
+            weightZ *= glow*exp2(-d*d);
+        } else if (shell.w > 0) {
             float d = (depth-shell.x)*shell.y;
             float band = exp2(-d*d)*(1-smoothstep(shell.x+0.7*(center.w-shell.x),center.w,depth));
             // Reduce limb brightening where the ray grazes the shell.
@@ -240,6 +290,8 @@ void project(uint i : SV_DispatchThreadID) {
             weightZ *= 1 - smoothstep(inner2, 1.5625 * inner2, radius2);
             delta += normal.w * normal.xyz;
         }
+        delta += layer.xyz;
+        weightZ *= layer.w;
         float2 xy = float2(dot(delta, right.xyz), dot(delta, down.xyz))
                   + 0.5 * float2(width, height) - 0.5;
         if (any(xy <= -1) || any(xy >= float2(width, height))) continue;
@@ -253,7 +305,7 @@ void project(uint i : SV_DispatchThreadID) {
                 // Reassociation before the integer conversion can shift a bin
                 // by one between the first draw and a later replay on D3D12.
                 precise float contribution = massUnits()*w.x*w.y*weightZ;
-                InterlockedAdd(field[p.x + width*p.y], uint(round(contribution)));
+                InterlockedAdd(field[p.x + width*(p.y + axis*height)], uint(round(contribution)));
             }
         }
     }
@@ -263,28 +315,47 @@ RWTexture2D<float4> screen : register(u0, space1);
 StructuredBuffer<uint> histogram : register(t0, space0);
 // The offline variant keeps the angular smoothing width and sample-count
 // threshold close to the 800p reference. The live path retains its small tile.
-#ifdef OFFLINE
+#ifdef GALAXY
+#define HALO 15
+#elif defined(OFFLINE)
 #define HALO 23
 #else
 #define HALO 7
 #endif
 #define TILE (16+2*HALO)
+#ifdef GALAXY
+groupshared float2 tile[TILE][TILE];
+#else
 groupshared float tile[TILE][TILE];
+#endif
 groupshared float2 horizontal[TILE][16];
 [numthreads(16,16,1)]
 void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
-#ifdef OFFLINE
+#ifdef GALAXY
+    int radius = clamp(int(sampling.y), 2, HALO+1);
+    float2 radii = float2(radius, radius);
+#elif defined(OFFLINE)
     int radius = clamp(int(round(height / 100.0)), 2, HALO+1);
     float2 radii = float2(radius, max(1, (radius+1)/2));
 #else
     const int radius = 8;
     const float2 radii = float2(8,4);
 #endif
+#if defined(OFFLINE) && !defined(GALAXY)
+    // At 4K the two-channel shader has a smaller shared-memory tile.
+    // Narrow the filter continuously before switching to that tile.
+    radii.x = lerp(radii.x, sampling.y, sampling.x);
+#endif
     int halo = radius - 1;
     for (uint j = t.y; j < 16 + 2*halo; j += 16) {
         for (uint i = t.x; i < 16 + 2*halo; i += 16) {
             int2 p = clamp(int2(group * 16) + int2(i,j) - halo, 0, int2(width,height)-1);
+#ifdef GALAXY
+            uint at = p.x + width*p.y;
+            tile[j][i] = float2(histogram[at], histogram[at + width*height]);
+#else
             tile[j][i] = histogram[p.x + width*p.y];
+#endif
         }
     }
     GroupMemoryBarrierWithGroupSync();
@@ -308,14 +379,22 @@ void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
         total += horizontal[t.y + y][t.x] * max(0, radii - abs(y-halo));
     // Restore the display's reference units before selecting the filter width.
     float2 density = total * (1024.0 / massUnits()) / (radii*radii*radii*radii);
+#ifdef GALAXY
+    // The disk has its own particle count, light gain and histogram. It
+    // contributes no mass to any gravity solve.
+    float disk = total.y * normal.w / pow(radii.y,4);
+    float web = density.x * histogramDivisor() * densityScale;
+    float brightness = log2(1 + exposure * (shell.w > 0 ? pow(web,1.24) : web) + disk);
+#else
     if (shell.w > 0) density *= histogramDivisor();
     // Keep fine detail only in overdense regions with enough samples to
     // resolve it. Thin slices and deep zoom otherwise amplify single particles.
     float detail = smoothstep(0.8, 3.0, density.x * densityScale)
-                 * smoothstep(20, 180, density.x * (radius*radius/64.0));
+                 * smoothstep(20, 180, density.x * (radius*radius/64.0)) * (1-sampling.x);
     float brightness = log2(1 + exposure * densityScale * lerp(density.x, density.y, detail));
     if (shell.w > 0)
         brightness = log2(1 + exposure * pow(densityScale * lerp(density.x, density.y, detail), 1.24));
+#endif
     float3 rgb = float3(0.009,0.017,0.043)
         + float3(0.067,0.162,0.315)*min(brightness,2.1)
         + float3(0.207,0.25,0.14)*saturate((brightness-1.6)/1.3)

@@ -1,0 +1,164 @@
+{
+  "version": 1,
+  "simulation": {
+    "mode": "galaxy",
+    "seed": 42,
+    "particles": 8000000,
+    "layout": "glass",
+    "gravityMesh": 128,
+    "initialField": 64,
+    "initialContrast": 0.06,
+    "stepsToOne": 512,
+    "galaxy": {
+      "birthStep": 706,
+      "halo": 1,
+      "anchor": [
+        0.111,
+        0.726,
+        0.975
+      ],
+      "tracers": 393216,
+      "diskRadius": 5.2,
+      "thickness": 0.045,
+      "tilt": 14,
+      "azimuth": 55,
+      "spin": 1,
+      "webLight": 0.12,
+      "diskLight": 2.35,
+      "refine": true,
+      "follow": true
+    }
+  },
+  "timeline": {
+    "duration": 88,
+    "fps": 30,
+    "stepKeys": [
+      {
+        "time": 0,
+        "step": 0
+      },
+      {
+        "time": 4,
+        "step": 225
+      },
+      {
+        "time": 8,
+        "step": 302
+      },
+      {
+        "time": 14,
+        "step": 370
+      },
+      {
+        "time": 21,
+        "step": 438
+      },
+      {
+        "time": 29,
+        "step": 501
+      },
+      {
+        "time": 39,
+        "step": 571
+      },
+      {
+        "time": 45,
+        "step": 610
+      },
+      {
+        "time": 53,
+        "step": 658
+      },
+      {
+        "time": 60,
+        "step": 697
+      },
+      {
+        "time": 66,
+        "step": 716
+      },
+      {
+        "time": 72,
+        "step": 731
+      },
+      {
+        "time": 80,
+        "step": 754
+      },
+      {
+        "time": 88,
+        "step": 782
+      }
+    ]
+  },
+  "render": {
+    "width": 1280,
+    "height": 720,
+    "view": "shell",
+    "shellRadius": 0.836,
+    "shellThickness": 0.08332,
+    "filamentEmphasis": 1,
+    "exposure": 1.2,
+    "hud": false
+  },
+  "camera": {
+    "interpolation": "smooth",
+    "keyframes": [
+      {
+        "time": 0,
+        "yaw": 3,
+        "pitch": 1,
+        "zoom": 1,
+        "filamentEmphasis": 0.65,
+        "exposure": 1.55
+      },
+      {
+        "time": 37,
+        "yaw": 29,
+        "pitch": -2,
+        "zoom": 1.45,
+        "filamentEmphasis": 1,
+        "exposure": 1.2
+      },
+      {
+        "time": 45,
+        "yaw": 29,
+        "pitch": -2,
+        "zoom": 1.45,
+        "exposure": 1
+      },
+      {
+        "time": 51,
+        "yaw": 29,
+        "pitch": -2,
+        "zoom": 1.43,
+        "exposure": 1.05
+      },
+      {
+        "time": 64,
+        "yaw": -14,
+        "pitch": 3,
+        "zoom": 1,
+        "exposure": 1.06
+      },
+      {
+        "time": 75,
+        "yaw": -14,
+        "pitch": 3,
+        "zoom": 1.2,
+        "exposure": 1.15
+      },
+      {
+        "time": 88,
+        "yaw": -7,
+        "pitch": -4,
+        "zoom": 0.95,
+        "exposure": 1.45
+      }
+    ]
+  },
+  "output": {
+    "directory": "renders/galaxy-720p-v2",
+    "resume": true
+  }
+}

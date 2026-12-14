@@ -4,7 +4,7 @@ namespace GravityCloud;
 
 sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.DefaultContrast,
                           int Resolution = 512, bool Glass = true, int Mesh = WebSettings.DefaultMesh,
-                          int Field = WebSettings.DefaultField)
+                          int Field = WebSettings.DefaultField, GalaxySettings? Galaxy = null)
 {
     public const double DefaultContrast = 0.060;
     public const int DefaultCount = 8_000_000, DefaultField = 64, DefaultMesh = 128;

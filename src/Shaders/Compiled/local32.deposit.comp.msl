@@ -1,0 +1,77 @@
+#pragma clang diagnostic ignored "-Wunused-variable"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+#include <metal_atomic>
+
+using namespace metal;
+
+struct type_RWStructuredBuffer_v4float
+{
+    float4 _m0[1];
+};
+
+struct type_RWStructuredBuffer_uint
+{
+    uint _m0[1];
+};
+
+struct type_Uniforms
+{
+    uint count;
+    uint axis;
+    float dt;
+    float decay;
+    float4 meshOffset;
+};
+
+kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWStructuredBuffer_v4float& particles [[buffer(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    do
+    {
+        if (gl_GlobalInvocationID.x >= Uniforms.count)
+        {
+            break;
+        }
+        float4 _64 = particles._m0[gl_GlobalInvocationID.x];
+        float3 _69 = _64.xyz - Uniforms.meshOffset.xyz;
+        float _79 = 1.0 - smoothstep(9.0, 13.80000019073486328125, length(_69 - (rint(_69 / float3(Uniforms.decay)) * Uniforms.decay)));
+        if (_79 == 0.0)
+        {
+            break;
+        }
+        float4 _83 = particles._m0[gl_GlobalInvocationID.x];
+        float3 _87 = _83.xyz * Uniforms.dt;
+        uint3 _89 = uint3(floor(_87));
+        float3 _90 = fract(_87);
+        float _94 = float(uint((Uniforms.count >= 4194304u) ? 512 : 1024));
+        float3 _95 = float3(1.0) - _90;
+        float _96 = _95.x;
+        float _97 = _95.y;
+        float _98 = _96 * _97;
+        float _99 = _95.z;
+        uint3 _105 = _89 & uint3(31u);
+        uint _115 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_105.x + (32u * (_105.y + (32u * _105.z))))], uint(rint((_94 * (_98 * _99)) * _79)), memory_order_relaxed);
+        float _116 = _90.x;
+        float _117 = _116 * _97;
+        uint3 _124 = (_89 + uint3(1u, 0u, 0u)) & uint3(31u);
+        uint _134 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_124.x + (32u * (_124.y + (32u * _124.z))))], uint(rint((_94 * (_117 * _99)) * _79)), memory_order_relaxed);
+        float _135 = _90.y;
+        float _136 = _96 * _135;
+        uint3 _143 = (_89 + uint3(0u, 1u, 0u)) & uint3(31u);
+        uint _153 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_143.x + (32u * (_143.y + (32u * _143.z))))], uint(rint((_94 * (_136 * _99)) * _79)), memory_order_relaxed);
+        float _154 = _116 * _135;
+        uint3 _161 = (_89 + uint3(1u, 1u, 0u)) & uint3(31u);
+        uint _171 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_161.x + (32u * (_161.y + (32u * _161.z))))], uint(rint((_94 * (_154 * _99)) * _79)), memory_order_relaxed);
+        float _172 = _90.z;
+        uint3 _179 = (_89 + uint3(0u, 0u, 1u)) & uint3(31u);
+        uint _189 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_179.x + (32u * (_179.y + (32u * _179.z))))], uint(rint((_94 * (_98 * _172)) * _79)), memory_order_relaxed);
+        uint3 _196 = (_89 + uint3(1u, 0u, 1u)) & uint3(31u);
+        uint _206 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_196.x + (32u * (_196.y + (32u * _196.z))))], uint(rint((_94 * (_117 * _172)) * _79)), memory_order_relaxed);
+        uint3 _213 = (_89 + uint3(0u, 1u, 1u)) & uint3(31u);
+        uint _223 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_213.x + (32u * (_213.y + (32u * _213.z))))], uint(rint((_94 * (_136 * _172)) * _79)), memory_order_relaxed);
+        uint3 _230 = (_89 + uint3(1u)) & uint3(31u);
+        uint _240 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_230.x + (32u * (_230.y + (32u * _230.z))))], uint(rint((_94 * (_154 * _172)) * _79)), memory_order_relaxed);
+        break;
+    } while(false);
+}

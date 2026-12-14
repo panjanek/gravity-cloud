@@ -86,7 +86,7 @@ sealed class WebProfile
         double steady = warmup >= 0 ? (frames[^1].Ms - frames[warmup].Ms) / 1000 : 0;
         var summary = new
         {
-            mode = "web",
+            mode = options.Web?.Galaxy == null ? "web" : "galaxy",
             options.Web,
             mesh = options.Web!.Mesh,
             options.View, options.Radius, options.Shell, options.Depth, options.Slice, options.Exposure,

@@ -50,7 +50,8 @@ Options on the command line override JSON regardless of order. All relative path
 
 | Purpose | Command-line arguments | JSON fields |
 |---|---|---|
-| Scene | `--mode cloud\|web`, `--n`, `--seed` | `simulation.mode`, `particles`, `seed` |
+| Scene | `--mode cloud\|web\|galaxy`, `--n`, `--seed` | `simulation.mode`, `particles`, `seed` |
+| [Galaxy](galaxy.md) | `--halo`, `--anchor`, `--birth-step`, `--refine`, `--follow`, `--tracers`, disk and light options | `simulation.galaxy` |
 | GPU API | `--backend auto\|direct3d12\|vulkan\|metal` | top-level `backend` |
 | Web | `--layout`, `--mesh`, `--field`, `--contrast`, `--steps-to-one` | `simulation.layout`, `gravityMesh`, `initialField`, `initialContrast`, `stepsToOne` |
 | Cloud | `--preset`, `--compute`, `--solver`, `--theta`, `--epsilon`, `--dt`, `--workers` | same names in `simulation` |
@@ -68,7 +69,9 @@ The default is 30 seconds at 60 FPS. The frame count is duration times FPS, roun
 
 Choose one simulation range. Increasing video FPS adds output samples. Physics accuracy depends on the integration settings.
 
-- **Either mode** uses `--start-step` and `--end-step` (`timeline.startStep` and `endStep`). The start defaults to zero. A step range overrides the physical units in a JSON scene.
+- **All modes** accept `--start-step` and `--end-step` (`timeline.startStep` and `endStep`). The start defaults to zero. A step range overrides the physical units or step keys in a JSON scene.
+- **Variable speed** uses an array of `{ "time": 0, "step": 0 }` entries in `timeline.stepKeys` in place of other ranges. Give at least two keys, with times increasing from zero to the video duration and steps increasing or staying equal. The renderer interpolates steps linearly. Equal steps hold the simulation while the camera can move. A duration override rescales the key times.
+- **Galaxy** accepts the same scale controls as Cosmic Web. By default it runs from step zero until one fifth of the integration resolution past disk birth. At the default settings that is step 808. The [Galaxy movie](../examples/galaxy.json) speeds through the early growth and slows down for the close encounter.
 - **Cosmic Web** defaults to `--start-scale 0.32 --end-scale 1.10 --progression linear` to show filaments forming. If you give only one scale, the other endpoint defaults to 0.025 for the start or 1 for the end. Use `--start-scale 0.025 --end-scale 1 --progression logarithmic` for uniform sampling in ln(a) from the initial state. The default integration resolution is 512 steps to a = 1. An export uses the viewer's integration resolution. Values above 1 continue expansion.
 - **Isolated cloud** uses `--start-time 0 --end-time 2` (`startTime`, `endTime`) in simulation units. `--dt` sets the integration step.
 

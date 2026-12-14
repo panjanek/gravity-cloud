@@ -15,10 +15,11 @@ static class Caption
         using var font = new SKFont(face, 16);
         c.DrawRoundRect(20, 20, 480, 64, 10, 10, paint);
         paint.Color = SKColors.White;
-        c.DrawText($"Cosmic Web    ·    {web.Settings.Count:N0} particles    ·    Seed {web.Settings.Seed}",
+        string mode = web.Settings.Galaxy == null ? "Cosmic Web" : "Galaxy";
+        c.DrawText($"{mode}    ·    {web.Settings.Count:N0} particles    ·    Seed {web.Settings.Seed}",
             34, 46, SKTextAlign.Left, font, paint);
         paint.Color = new(95, 231, 210);
-        double step = web.Step - rewind;
+        double step = web.ExactStep - rewind;
         c.DrawText($"Step {step:0.##}     a = {web.Settings.ScaleLabel(step)}     z = {web.Settings.Redshift(step):0.00}",
             34, 69, SKTextAlign.Left, font, paint);
     }

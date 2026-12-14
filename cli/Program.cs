@@ -42,13 +42,17 @@ static class Program
         var path = new CameraPath(request, t.Duration);
         int selected = request.Preview?.Length ?? t.Count;
         double raw = 4.0 * o.Width * o.Height;
-        string plan = $"{(o.Web == null ? "Isolated cloud" : "Cosmic Web")}  |  " +
+        string plan = $"{(o.Web == null ? "Isolated cloud" : o.Web.Galaxy != null ? "Galaxy" : "Cosmic Web")}  |  " +
             $"{o.Web?.Count ?? o.Model.N:N0} particles  |  {o.Width}x{o.Height}  |  " +
             $"{t.Duration:g} s at {request.Config.Timeline.Fps} FPS\n" +
             $"{selected:N0} of {t.Count:N0} frames  |  steps {t.FirstStep:0.####} to {t.LastStep:0.####}  |  " +
             $"{raw * selected / (1L<<30):0.00} GiB uncompressed (PNG sizes vary)\nOutput  {o.Output}";
         if (o.Web != null) plan += $"\nMesh {o.Web.Mesh}³  |  field {o.Web.Field}³  |  " +
             $"{o.Web.Resolution} steps to a = 1  |  {(5L*o.Web.Mesh*o.Web.Mesh*o.Web.Mesh*4 + o.Web.Count*64L)/(1<<20)} MiB mesh and particle buffers";
+        if (o.Web?.Galaxy is { } g)
+            plan += $"\nHalo {g.Halo} at step {g.SelectAt(o.Web.Resolution)}  |  {g.Tracers:N0} tracers at step {g.Birth(o.Web.Resolution)}" +
+                $"  |  refinement {(g.Refine ? "4×" : "off")}" +
+                (t.LastStep <= g.Birth(o.Web.Resolution) ? "\nThis range ends before the disk becomes visible." : "");
         if (request.DryRun)
         {
             Console.WriteLine(plan);
@@ -118,6 +122,7 @@ static class Program
         double start = clock.Elapsed.TotalSeconds;
         output.Report($"Ready in {start:F2} s. Rendering...");
         int written = 0;
+        bool selectedHalo = false, seeded = false;
         double last = start, lastUpdate = start, firstWritten = 0;
         void Advancing(int frame, long currentStep, int target)
         {
@@ -132,7 +137,28 @@ static class Program
             var (time, step) = timeline.Sample(i);
             int next = (int)Math.Ceiling(step);
             float rewind = (float)(next - step);
-            if (web != null)
+            if (web?.Settings.Galaxy is { } galaxy)
+            {
+                while (web.ExactStep + 8 < step)
+                {
+                    web.AdvanceGalaxy(web.Step + 8, cancel);
+                    Advancing(i, web.Step, next);
+                }
+                rewind = web.AdvanceGalaxy(step, cancel);
+                if (!selectedHalo && web.HaloPosition is { } pos)
+                {
+                    // A preview or resumed frame may skip both events in one advance.
+                    output.Report($"Halo acquired at step {galaxy.SelectAt(web.Settings.Resolution)}. " +
+                        $"Tracking at {pos} in unwrapped box coordinates at step {web.ExactStep:0.###}.");
+                    selectedHalo = true;
+                }
+                if (!seeded && web.DiskActive)
+                {
+                    output.Report($"Disk initialized at step {galaxy.Birth(web.Settings.Resolution)}.");
+                    seeded = true;
+                }
+            }
+            else if (web != null)
             {
                 while (web.Step < next)
                 {

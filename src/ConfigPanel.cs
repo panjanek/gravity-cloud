@@ -115,7 +115,7 @@ partial class ConfigWindow
                 ("Reset view", "Home"), ("Fullscreen", "F   /   Esc to exit"),
                 ("Pause or resume", "Space"), ("Single step", "Period"),
                 ("Playback speed", "[   /   ]"), ("Warm · Rest · Spin", "1   /   2   /   3"),
-                ("Restart · New seed", "R   /   Shift + R"), ("Cosmic Web · Cloud color", "4   /   C"),
+                ("Restart · New seed", "R   /   Shift + R"), ("Cosmic Web · Galaxy · Color", "4   /   5   /   C"),
                 ("Exposure", "−   /   +"), ("Capture · Include panel", "P   /   Shift + P"),
                 ("Export render config", "E"), ("Toggle controls", "H"), ("Show shortcuts", "F1   /   ?")
             ];
@@ -142,7 +142,7 @@ partial class ConfigWindow
                 Text(labels[i], x+(step-6)/2, y+22, 14, active ? Accent : Ink, active, SKTextAlign.Center);
             }
         }
-        Choices(Control.Mode, 24, 64, ["Isolated cloud", "Cosmic Web"], web ? 1 : 0);
+        Choices(Control.Mode, 24, 64, ["Isolated cloud", "Cosmic Web", "Galaxy"], s.Web?.Galaxy != null ? 2 : web ? 1 : 0);
         void Metric(string label, string value, float x)
         {
             Text(label, x, 120, 11, Muted, true);
@@ -151,7 +151,8 @@ partial class ConfigWindow
         Metric(web ? "SCALE  a" : "TIME", s.Web?.ScaleLabel(s.WebStep) ?? s.Stats.Time.ToString("0.000"), 24);
         Metric(web ? "REDSHIFT  z" : "STEP", s.Web?.Redshift(s.WebStep).ToString("0.00") ?? s.Stats.Step.ToString("N0"), 113);
         Metric("FPS", s.Fps.ToString(), 202);
-        Metric("STEPS/S  ·  GOAL", $"{s.StepsPerSecond} / {60*s.Speed:0.#}", 267);
+        if (s.Web?.Galaxy != null) Metric("STEPS/S", s.StepsPerSecond.ToString(), 277);
+        else Metric("STEPS/S  ·  GOAL", $"{s.StepsPerSecond} / {60*s.Speed:0.#}", 267);
 
         Button(Control.Pause, 24, 158, 90, 40, primary: true);
         Icon(s.Paused ? Play : Pause, 40, 178, 17, Dark, 2.6f);
@@ -185,6 +186,8 @@ partial class ConfigWindow
             int preset = s.Model.Preset switch { "cold" => 1, "rotating" => 2, _ => 0 };
             Choices(Control.Preset, 24, 266, ["1  Warm", "2  At rest", "3  Spin"], preset);
         }
+        else if (s.Web?.Galaxy != null)
+            Choices(Control.GalaxyTab, 24, 265, ["Halo & camera", "Rotating disk"], galaxyTab);
         else
         {
             Text("Initial layout", 24, 287, 15, Ink);
@@ -230,7 +233,52 @@ partial class ConfigWindow
             c.DrawCircle(x, y, 3, paint);
         }
 
-        if (s.Web is { } settings)
+        if (s.Web is { Galaxy: { } g } galaxy)
+        {
+            double Edit(Control id, double value) => pressed.Id == id ? preview ?? value : value;
+            referenceStep = g.Birth(galaxy.Resolution);
+            if (pressed.Id != Control.Progress)
+            {
+                timelineEnd = Math.Max(2L * galaxy.Resolution, referenceStep + galaxy.Resolution / 2);
+                while (timelineEnd < Math.Max(s.WebStep, s.Seeking ?? 0)) timelineEnd *= 2;
+            }
+            long step = (long)Edit(Control.Progress, s.Seeking ?? s.WebStep);
+            Slider(Control.Progress, 367, "Expansion", $"Step {step:N0}", new(step, 0, timelineEnd, timelineEnd, true));
+            Slider(Control.Speed, 420, "Playback speed", $"{s.Speed:0.###}×", new(s.Speed, -3, 2, 5));
+            if (galaxyTab == 0)
+            {
+                Text("Halo rank", 24, 456, 15, Ink);
+                Choices(Control.Halo, 153, 434, ["1", "2", "3", "4"], g.Halo - 1);
+                Text("Local gravity", 24, 497, 15, Ink);
+                Choices(Control.Refine, 153, 475, ["Standard", "4× finer"], g.Refine ? 1 : 0);
+                Text("Camera", 24, 538, 15, Ink);
+                Choices(Control.Track, 153, 516, ["Free", "Track halo"], g.Follow ? 1 : 0);
+                double birth = Edit(Control.Birth,referenceStep);
+                Slider(Control.Birth, 578, "Disk birth", $"{birth:0}", new(birth, galaxy.Resolution/2, 2*galaxy.Resolution, 3*galaxy.Resolution/2, true));
+                Slider(Control.Exposure, 615, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure,-5,5,100));
+            }
+            else
+            {
+                double radius = Edit(Control.DiskRadius,g.DiskRadius);
+                double thick = Edit(Control.DiskThickness,g.Thickness);
+                double tilt = Edit(Control.DiskTilt,g.Tilt);
+                double angle = Edit(Control.DiskAzimuth,g.Azimuth);
+                double spin = Edit(Control.Spin,g.Spin);
+                Slider(Control.DiskRadius, 461, "Outer radius", $"{radius:0.##}", new(radius,1,9,160,true));
+                Slider(Control.DiskThickness, 499, "Thickness", $"{thick:0.###}", new(thick,.005,.6,119,true));
+                Slider(Control.DiskTilt, 537, "Tilt", $"{tilt:0}°", new(tilt,0,180,180,true));
+                Slider(Control.DiskAzimuth, 575, "Azimuth", $"{angle:0}°", new(angle,-360,360,720,true));
+                Slider(Control.Spin, 613, "Rotation", $"{spin:0.##}×", new(spin,-2,2,160,true));
+            }
+            Rule(630);
+            Slider(Control.WebLight, 656, "Web light", $"{100*g.WebLight:0.#}%", new(g.WebLight,0,1,200,true));
+            Slider(Control.DiskLight, 693, "Disk light", $"{g.DiskLight:0.##}×", new(g.DiskLight,0,5,100,true));
+            Button(Control.SeekDisk,24,714,138,38,primary:true);
+            Text("Jump to disk",93,738,14,Dark,true,SKTextAlign.Center);
+            Right(s.WebStep < g.SelectAt(galaxy.Resolution) ? $"Halo search at {g.SelectAt(galaxy.Resolution)}" :
+                s.WebStep < referenceStep ? $"Disk at step {referenceStep}" : $"{g.Tracers:N0} tracers",738,Accent);
+        }
+        else if (s.Web is { } settings)
         {
             double contrast = pressed.Id == Control.Contrast ? preview ?? settings.Contrast : settings.Contrast;
             Text("Gravity mesh", 24, 372, 15, Ink);
@@ -318,7 +366,20 @@ partial class ConfigWindow
         {
             Control.Count or Control.CountOption => "Changing particle count restarts this preset.",
             Control.Contrast => "Release to restart with this fluctuation strength.",
+            Control.Progress when s.Web?.Galaxy != null => "Release to seek. Gold marks disk birth.",
             Control.Progress => "Release to seek. The gold tick marks a = 1.",
+            Control.Refine => "Refine near the halo. Changing restarts the run.",
+            Control.Track => "Follow the halo while keeping mouse control.",
+            Control.Halo => "Choose a peak by mass. Changing may rewind.",
+            Control.SeekDisk => "Seek to the first winding arms and pause.",
+            Control.Birth => "Set disk birth step. Changing may rewind.",
+            Control.WebLight => "Web brightness after the disk fades in.",
+            Control.DiskLight => "Independent light from massless tracers.",
+            Control.DiskRadius or Control.DiskThickness => "In 128³ cells. Editing a live disk rewinds.",
+            Control.DiskTilt or Control.DiskAzimuth => "Initial disk axis. Editing a live disk rewinds.",
+            Control.Spin => "Negative reverses spin. Editing rewinds.",
+            Control.Speed when s.Web?.Galaxy != null => "Playback uses smaller ticks near the halo.",
+            Control.GalaxyTab => "Switch panels without restarting.",
             Control.Layout => "Glass breaks up particle rows. Changing restarts.",
             Control.Resolution => "More steps slow expansion and refine integration.",
             Control.AtOne => "Choose whether to pause at the gold tick.",

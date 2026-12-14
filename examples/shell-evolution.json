@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "simulation": {
+    "mode": "web",
+    "seed": 42,
+    "particles": 8000000,
+    "layout": "glass",
+    "gravityMesh": 128,
+    "initialField": 64,
+    "initialContrast": 0.06,
+    "stepsToOne": 512
+  },
+  "timeline": {
+    "duration": 30,
+    "fps": 30,
+    "startScale": 0.16,
+    "endScale": 1.14,
+    "progression": "linear"
+  },
+  "render": {
+    "width": 1280,
+    "height": 720,
+    "view": "shell",
+    "shellRadius": 0.836,
+    "shellThickness": 0.08332,
+    "filamentEmphasis": 1,
+    "exposure": 1.2,
+    "hud": false
+  },
+  "camera": {
+    "interpolation": "smooth",
+    "keyframes": [
+      {
+        "time": 0,
+        "yaw": 6,
+        "pitch": 1,
+        "zoom": 1,
+        "filamentEmphasis": 0.68,
+        "exposure": 1.45
+      },
+      {
+        "time": 30,
+        "yaw": 29,
+        "pitch": -2,
+        "zoom": 1.45,
+        "filamentEmphasis": 1,
+        "exposure": 1.2
+      }
+    ]
+  },
+  "output": {
+    "directory": "renders/shell-evolution-720p",
+    "resume": true
+  }
+}

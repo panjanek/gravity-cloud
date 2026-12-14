@@ -1,0 +1,273 @@
+using System.Numerics;
+using SDL;
+using static SDL.SDL3;
+using static GravityCloud.Renderer;
+
+namespace GravityCloud;
+
+unsafe sealed partial class WebMesh
+{
+    readonly SDL_GPUComputePipeline*[] coarsePatch = new SDL_GPUComputePipeline*[Enum.GetValues<Kernel>().Length];
+    readonly SDL_GPUComputePipeline*[] finePatch = new SDL_GPUComputePipeline*[Enum.GetValues<Kernel>().Length];
+    SDL_GPUBuffer* disk;
+    Vector4[] samples = [];
+    bool tracking, diskActive;
+    int substeps = 1, fraction;
+    long lastTrack;
+    Vector3 center, previousCenter;
+    GalaxySettings Galaxy => Settings.Galaxy!;
+    int Selection => Galaxy.SelectAt(Settings.Resolution);
+    int Birth => Galaxy.Birth(Settings.Resolution);
+    int TrackInterval => Math.Max(1, Settings.Resolution / 256);
+    public double ExactStep => Step + (double)fraction / substeps;
+    public Vector3? HaloPosition => tracking ? center / M : null;
+    public bool DiskActive => diskActive;
+    public double Tick => 1.0 / substeps;
+
+    // Lighting and camera changes are immediate. Preserve the running web
+    // when an edit concerns an event that has not happened yet.
+    public bool ChangeGalaxy(GalaxySettings next)
+    {
+        var old = Galaxy;
+        next.Validate(Settings.Resolution);
+        if (next.Tracers != old.Tracers || next.Refine != old.Refine)
+            throw new InvalidOperationException("Recreate the mesh when changing GPU resources.");
+        bool reset = Step >= Math.Min(Selection, next.SelectAt(Settings.Resolution)) &&
+            (old.Halo != next.Halo || old.BirthStep != next.BirthStep || old.Anchor != next.Anchor);
+        reset |= diskActive && old with { WebLight = next.WebLight, DiskLight = next.DiskLight,
+            Follow = next.Follow } != next;
+        Settings = Settings with { Galaxy = next };
+        if (reset) Rewind();
+        return reset;
+    }
+
+    void PrepareGalaxy(SDL_GPUShaderFormat format)
+    {
+        Galaxy.Validate(Settings.Resolution);
+        if (Galaxy.Refine)
+        {
+            SetMesh(32, format, coarsePatch);
+            SetMesh(128, format, finePatch);
+        }
+        disk = Buffer((uint)Galaxy.Tracers * 32);
+        samples = new Vector4[SampleCount];
+    }
+
+    uint SampleStride => Math.Max(1, Count / 196608);
+    uint SampleCount => (Count + SampleStride - 1) / SampleStride;
+
+    void ResetGalaxy()
+    {
+        tracking = diskActive = false;
+        fraction = 0;
+        substeps = 1;
+    }
+
+    void DisposeGalaxy()
+    {
+        if (disk != null) SDL_ReleaseGPUBuffer(gpu, disk);
+        foreach (var group in new[] { coarsePatch, finePatch })
+            foreach (var pipe in group)
+                if (pipe != null) SDL_ReleaseGPUComputePipeline(gpu, pipe);
+    }
+
+    void Track()
+    {
+        var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
+        Dispatch(cmd, Kernel.Gather, (SampleCount+127)/128, new() { Count = Count, Axis = SampleStride });
+        SubmitAndWait(cmd);
+        Download(field, samples);
+        if (!tracking)
+        {
+            var peak = Halo.Select(samples, Settings.Mesh, Galaxy);
+            center = Halo.Locate(samples, peak, Settings.Mesh);
+            // Keep the same periodic image across wraps, even while orbiting.
+            var front = (new Vector3(.5f) - Camera.Web().Forward * ShellSettings.Default.Radius) * M;
+            center = front + Halo.Wrap(center - front, M);
+            previousCenter = center;
+            tracking = true;
+            substeps = Math.Max(1, (Galaxy.Refine ? 3072 : 1536) / Settings.Resolution);
+        }
+        else
+        {
+            var predicted = center + (center - previousCenter) * .65f;
+            previousCenter = center;
+            center = Halo.Locate(samples, predicted, Settings.Mesh);
+        }
+        lastTrack = Step;
+    }
+
+    void SpawnDisk()
+    {
+        var state = new Vector4[2*Count];
+        Download(particles, state);
+        center = Halo.Locate(state.AsSpan(0, Settings.Count), center, Settings.Mesh);
+        var seed = Halo.Disk(Settings, center, state);
+        var bytes = (uint)seed.Length * 16;
+        SDL_GPUTransferBufferCreateInfo info = new()
+        {
+            size = bytes, usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD
+        };
+        var upload = Need(SDL_CreateGPUTransferBuffer(gpu, &info));
+        try
+        {
+            nint mapped = SDL_MapGPUTransferBuffer(gpu, upload, false);
+            Check(mapped != 0);
+            seed.CopyTo(new Span<Vector4>((void*)mapped, seed.Length));
+            SDL_UnmapGPUTransferBuffer(gpu, upload);
+            var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
+            var copy = Need(SDL_BeginGPUCopyPass(cmd));
+            SDL_GPUTransferBufferLocation src = new() { transfer_buffer = upload };
+            SDL_GPUBufferRegion dst = new() { buffer = disk, size = bytes };
+            SDL_UploadToGPUBuffer(copy, &src, &dst, false);
+            SDL_EndGPUCopyPass(copy);
+            SubmitAndWait(cmd);
+            diskActive = true;
+        }
+        finally { SDL_ReleaseGPUTransferBuffer(gpu, upload); }
+    }
+
+    // Always use the same substep boundaries for playback, seek and offline
+    // sampling. Only the last drift needs interpolation for fractional frames.
+    public float AdvanceGalaxy(double target, CancellationToken cancel)
+    {
+        while (ExactStep < target)
+        {
+            cancel.ThrowIfCancellationRequested();
+            long until = tracking ? lastTrack + TrackInterval : Selection;
+            if (tracking && !diskActive) until = Math.Min(until, Birth);
+            long goal = (long)Math.Ceiling(Math.Min(target, until) * substeps - 1e-8);
+            int steps = (int)Math.Min(BatchSize, goal - (Step * substeps + fraction));
+            if (steps <= 0) break;
+            float dt = (float)Settings.StepSize / substeps;
+            var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
+            Solve(cmd, steps, dt, MathF.Exp(-.5f*dt));
+            SubmitAndWait(cmd);
+            densityReady = false;
+            fraction += steps;
+            Step += fraction / substeps;
+            fraction %= substeps;
+            if (Step == until && fraction == 0)
+            {
+                Track();
+                if (Step == Birth) SpawnDisk();
+            }
+        }
+        return (float)Math.Max(0, ExactStep - target);
+    }
+
+    // Refine only the local force. The two patch solves cover identical
+    // physical volumes with identical taper weights. Their periodic images
+    // largely cancel in the difference. Apply the velocity increments before
+    // the parent kick and compensate for its damping. Only the parent drifts.
+    void GalaxyKick(SDL_GPUCommandBuffer* cmd, int index, float dt, float decay, ref Parameters p)
+    {
+        double s = Step + (double)(fraction + index) / substeps;
+        p.Decay = s == Selection ? MathF.Exp(-.25f * dt * (substeps + 1)) : decay;
+        if (!Galaxy.Refine) return;
+        float ramp = Ease((s - Selection) * 512 / (52 * Settings.Resolution));
+        float kick = ramp * 2 * (1 - p.Decay) / p.Decay;
+        // The FFT normalizes deposited mass by grid volume. Undo that
+        // normalization on each patch, then convert force to parent units.
+        float ratio = M / 128f;
+        float norm = kick * ratio * ratio * ratio;
+        Patch(cmd, 32, coarsePatch, 1, -64*norm);
+        Patch(cmd, 128, finePatch, 4, 16*norm);
+    }
+
+    void Patch(SDL_GPUCommandBuffer* cmd, uint size, SDL_GPUComputePipeline*[] kernels, float scale, float kick)
+    {
+        Parameters p = new() { Count = Count, Dt = scale, Decay = M, Center = new(center, kick) };
+        uint cells = size*size*size;
+        Dispatch(cmd, Kernel.ClearGrid, 2*cells/256);
+        Dispatch(cmd, Kernel.Deposit, (Count+127)/128, p, kernels);
+        for (int i = 0; i < 6; i++)
+        {
+            p.Axis = (uint)(i < 3 ? i : 5-i);
+            uint rows = p.Axis == 0 ? size*size/2 : (size/2+1)*size;
+            Dispatch(cmd, i < 3 ? Kernel.ForwardFFT : Kernel.InverseFFT, rows, p, kernels);
+        }
+        Dispatch(cmd, Kernel.Gradient, cells/128, p, kernels);
+        Dispatch(cmd, Kernel.Advance, (Count+127)/128, p, kernels);
+    }
+
+    static float Ease(double value)
+    {
+        float t = (float)Math.Clamp(value, 0, 1);
+        return t*t*(3-2*t);
+    }
+
+    readonly record struct HaloView(Vector3 Center, float Blend);
+
+    Camera FrameGalaxy(Camera camera, double step, ref float exposure, out float diskLight, out HaloView halo)
+    {
+        halo = default;
+        float approach = Ease((step - Selection)/(Birth - Selection));
+        float fade = Ease((step - Birth) * 512 / (10 * Settings.Resolution));
+        diskLight = diskActive ? Galaxy.DiskLight * fade : 0;
+        exposure *= float.Lerp(1, Galaxy.WebLight, fade);
+        if (!Galaxy.Follow) return camera;
+        float u = (float)Math.Clamp((step - lastTrack)/TrackInterval, 0, 1);
+        var focus = Vector3.Lerp(previousCenter, center, u) / M;
+        // Center before the close orbit. Scale manual pan by the same
+        // magnification so cursor-anchored zoom remains stable.
+        float lockOn = Ease((step - Selection) / (.45 * (Birth - Selection)));
+        float zoom = MathF.Pow(7.5f, approach);
+        var mid = new Vector3(.5f);
+        var pivot = mid + (camera.Pivot - mid) / zoom + (focus - mid) * lockOn;
+        exposure *= float.Lerp(1, .10f, approach);
+        if (camera.View == WebView.Shell) halo = new(focus, approach);
+        return camera.Framed(pivot, zoom);
+    }
+
+    // Keep the original shell in world space. Shrinking it with the core on
+    // its near side sweeps the far side through unrelated periodic images.
+    // Both layers use the same camera and accumulate in one histogram before
+    // tone mapping. The second layer is a soft sphere around the tracked core.
+    void ProjectApproach(SDL_GPUCommandBuffer* cmd, Vector3 pivot, Vector3 shellCenter,
+                         HaloView halo, ref Parameters web)
+    {
+        const float localRadius = .31f;
+        var localShell = new Vector4(0, 1 / .16f, web.Shell.Z, 1);
+        // Match histogramDivisor() in web.comp.hlsl. Convert the normalized
+        // counts to the same units without exceeding one body's integer budget.
+        static float Units(Vector4 shell, float radius) => MathF.Max(1, 1.9f * (shell.W + .13f)) / radius;
+        float shellUnits = Units(web.Shell, web.Center.W);
+        float wide = (1 - halo.Blend) * shellUnits;
+        float local = halo.Blend * Units(localShell, localRadius);
+        float total = wide + local;
+        var p = web;
+        if (wide > 0)
+        {
+            p.Center = new(shellCenter, web.Center.W);
+            p.Layer = new(shellCenter - pivot, wide / total);
+            // The original camera prism moves off the shell center during
+            // lock-on. Include its offset when bounding the periodic copies.
+            Vector3 bounds = Vector3.Min(new(web.Center.W), web.Extent.AsVector3() + Vector3.Abs(shellCenter - pivot));
+            p.Extent = new(bounds, -1);
+            Dispatch(cmd, Kernel.Project, (Count + 127) / 128, p);
+        }
+        p.Center = new(halo.Center, localRadius);
+        p.Extent = new(new Vector3(localRadius), -1);
+        p.Shell = localShell;
+        p.Layer = new(halo.Center - pivot, local / total);
+        Dispatch(cmd, Kernel.Project, (Count + 127) / 128, p);
+        web.DensityScale *= total / shellUnits;
+    }
+
+    void ProjectDisk(SDL_GPUCommandBuffer* cmd, Camera camera, float pixels, float light, ref Parameters web)
+    {
+        var p = web;
+        p.Count = (uint)Galaxy.Tracers;
+        p.Axis = 1; // second histogram
+        if (camera.View == WebView.Shell && Galaxy.Follow)
+        {
+            p.Center = new(camera.Pivot, .23f);
+            p.Extent = new(.23f, .23f, .23f, -1);
+        }
+        p.Shell = default;
+        Dispatch(cmd, Kernel.Project, (p.Count+127)/128, p, bodies: disk);
+        float scale = pixels / (128*40);
+        web.Normal.W = light * scale * scale * (98304f/Galaxy.Tracers) / 1024;
+    }
+}

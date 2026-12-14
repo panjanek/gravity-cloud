@@ -1,0 +1,43 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct type_RWStructuredBuffer_v4float
+{
+    float4 _m0[1];
+};
+
+struct type_RWStructuredBuffer_uint
+{
+    uint _m0[1];
+};
+
+struct type_Uniforms
+{
+    uint count;
+    uint axis;
+    float dt;
+    float decay;
+    float4 meshOffset;
+};
+
+kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWStructuredBuffer_v4float& particles [[buffer(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    do
+    {
+        uint _40 = gl_GlobalInvocationID.x * Uniforms.axis;
+        if (_40 >= Uniforms.count)
+        {
+            break;
+        }
+        float4 _47 = particles._m0[_40];
+        uint4 _48 = as_type<uint4>(_47);
+        uint _50 = 4u * gl_GlobalInvocationID.x;
+        field._m0[_50] = _48.x;
+        field._m0[_50 + 1u] = _48.y;
+        field._m0[_50 + 2u] = _48.z;
+        field._m0[_50 + 3u] = _48.w;
+        break;
+    } while(false);
+}

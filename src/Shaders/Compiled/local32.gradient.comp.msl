@@ -1,0 +1,47 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct type_RWStructuredBuffer_v4float
+{
+    float4 _m0[1];
+};
+
+struct type_RWStructuredBuffer_uint
+{
+    uint _m0[1];
+};
+
+struct type_Uniforms
+{
+    uint count;
+    uint axis;
+    float dt;
+    float decay;
+    float4 meshOffset;
+};
+
+kernel void main0(device type_RWStructuredBuffer_uint& field [[buffer(0)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    do
+    {
+        uint _49 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        if (_49 >= 32768u)
+        {
+            break;
+        }
+        uint3 _57 = uint3(_49 % 32u, (_49 / 32u) % 32u, _49 / 1024u);
+        uint3 _59 = (_57 - uint3(1u, 0u, 0u)) & uint3(31u);
+        uint3 _72 = (_57 + uint3(1u, 0u, 0u)) & uint3(31u);
+        uint3 _86 = (_57 - uint3(0u, 1u, 0u)) & uint3(31u);
+        uint3 _99 = (_57 + uint3(0u, 1u, 0u)) & uint3(31u);
+        uint3 _113 = (_57 - uint3(0u, 0u, 1u)) & uint3(31u);
+        uint3 _126 = (_57 + uint3(0u, 0u, 1u)) & uint3(31u);
+        float3 _140 = float3(as_type<float>(field._m0[2u * (_59.x + (32u * (_59.y + (32u * _59.z))))]) - as_type<float>(field._m0[2u * (_72.x + (32u * (_72.y + (32u * _72.z))))]), as_type<float>(field._m0[2u * (_86.x + (32u * (_86.y + (32u * _86.z))))]) - as_type<float>(field._m0[2u * (_99.x + (32u * (_99.y + (32u * _99.z))))]), as_type<float>(field._m0[2u * (_113.x + (32u * (_113.y + (32u * _113.z))))]) - as_type<float>(field._m0[2u * (_126.x + (32u * (_126.y + (32u * _126.z))))])) * 0.75;
+        field._m0[65536u + _49] = as_type<uint>(_140.x);
+        field._m0[98304u + _49] = as_type<uint>(_140.y);
+        field._m0[131072u + _49] = as_type<uint>(_140.z);
+        break;
+    } while(false);
+}

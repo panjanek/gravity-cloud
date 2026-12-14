@@ -27,7 +27,11 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
 
     public const string Usage = """
         Gravity Cloud
-          --mode cloud|web    Isolated cloud (default) or GPU Cosmic Web
+          --mode cloud|web|galaxy    Isolated cloud, Cosmic Web or Galaxy
+          --mode galaxy --halo 1 --birth-step 706 --tracers 196608 --refine on|off --follow on|off
+          --anchor X,Y,Z    Optional halo search center in box widths
+          --disk-radius 5.2 --disk-thickness 0.045 --disk-tilt 14 --disk-azimuth 55
+          --disk-spin 1 --disk-light 1 --web-light 0.035
           --mode web --n 262144|1000000|2097152|4096000|8000000 --mesh 128|256
           --field 64|128|256 --contrast 0.060    Defaults to mesh 128 and field 64
           --slice-mode fixed|volume|follow|shell --radius 0.8 --slice 0.5 --depth 0.14
@@ -50,7 +54,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         Press F1 for controls in the live window.
         """;
 
-    public static Options Parse(string[] args)
+    public static Options Parse(string[] args, GalaxySettings? galaxy = null)
     {
         int? count = null;
         int seed = 42, w = 1280, h = 800, benchmark = 0, color = 1;
@@ -81,6 +85,11 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         {
             string key = args[i];
             string Next() => ++i < args.Length ? args[i] : throw new ArgumentException($"Missing value for {key}");
+            if (GalaxySettings.IsOption(key))
+            {
+                galaxy = (galaxy ?? new()).WithOption(key, Next());
+                continue;
+            }
             switch (key)
             {
                 case "--mode": mode = Next(); break;
@@ -141,7 +150,16 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
             }
         }
         WebSettings? web = null;
-        if (mode == "web")
+        if (mode == "galaxy")
+        {
+            galaxy ??= new();
+            galaxy.Validate(resolution);
+            if (!args.Contains("--slice-mode")) view = WebView.Shell;
+            if (view is not (WebView.Shell or WebView.Volume))
+                throw new ArgumentException("Galaxy requires shell or volume view.");
+        }
+        else if (galaxy != null) throw new ArgumentException("Disk settings require --mode galaxy.");
+        if (mode is "web" or "galaxy")
         {
             if (layout is not ("glass" or "lattice") || !WebSettings.Resolutions.Contains(resolution))
                 throw new ArgumentException("Choose --layout glass or lattice and --resolution 256, 512, 1024 or 2048.");
@@ -160,7 +178,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 throw new ArgumentException("Use --shell-radius for Shell. The --radius option controls Volume.");
             shell.Validate();
             if (!args.Contains("--exposure")) exposure = Camera.DefaultWebExposure;
-            web = new(count ?? WebSettings.DefaultCount, seed, contrast, resolution, layout == "glass", mesh, field);
+            web = new(count ?? WebSettings.DefaultCount, seed, contrast, resolution, layout == "glass", mesh, field, galaxy);
             if (!WebSettings.Counts.Contains(web.Count) || !(contrast is >= 0.025 and <= 0.2)
                 || !(slice is >= 0 and <= 1) || !(depth is >= 0.02f and <= 1))
                 throw new ArgumentException($"Web requires a particle count from [{string.Join(", ", WebSettings.Counts)}], contrast 0.025–0.2, slice 0–1 and depth 0.02–1.");
@@ -168,10 +186,10 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 || solver != "tree" || (args.Contains("--compute") && compute != "gpu") || theta != null || fast || dt != null)
                 throw new ArgumentException("Web uses GPU mesh gravity. Use --resolution to set the expansion step.");
         }
-        else if (mode != "cloud") throw new ArgumentException("Choose --mode cloud or --mode web.");
+        else if (mode != "cloud") throw new ArgumentException("Choose --mode cloud, web or galaxy.");
         else if (args.Contains("--layout") || args.Contains("--resolution") || args.Contains("--mesh")
             || args.Contains("--slice-mode") || args.Contains("--radius") || args.Contains("--field") || shellOptions || pauseAtOne)
-            throw new ArgumentException("Web initialization and expansion options require --mode web.");
+            throw new ArgumentException("Web initialization and expansion options require --mode web or galaxy.");
         if (fast && (theta != null || solver != "tree")) throw new ArgumentException("Use --fast with tree gravity and no --theta override.");
         // Keep a separate small cloud ready when the initial mode is web.
         int n = web == null ? count ?? 16384 : 16384;

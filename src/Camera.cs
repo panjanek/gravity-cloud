@@ -33,6 +33,14 @@ sealed class Camera
     public Vector3 Up => Vector3.Transform(Vector3.UnitY, Rotation);
     public Vector3 Forward => Vector3.Transform(-Vector3.UnitZ, Rotation);
     public Vector3 Eye => Pivot - Forward * Distance;
+
+    public Camera Framed(Vector3 pivot, float zoom)
+    {
+        var view = (Camera)MemberwiseClone();
+        view.Pivot = pivot;
+        view.Distance /= zoom;
+        return view;
+    }
     public bool Orthographic { get; private init; }
     public float ViewHeight => Distance / Focal;
     public float Slice { get; private set; } = 0.5f;

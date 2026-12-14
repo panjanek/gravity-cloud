@@ -8,9 +8,9 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
     public const string Usage = """
         GravityCloud.Cli render [--config FILE] [options] --out DIRECTORY
         Command-line options override JSON. Paths are relative to the working directory.
-          --mode cloud|web --n COUNT --seed 42 --backend auto|direct3d12|vulkan|metal
+          --mode cloud|web|galaxy --n COUNT --seed 42 --backend auto|direct3d12|vulkan|metal
           --duration 30 --fps 60 --size 1920x1080 --exposure N --hud
-          --start-step N --end-step N        Fixed steps in either mode
+          --start-step N --end-step N        Fixed steps in any mode, or set timeline.stepKeys in JSON
           --camera static|orbit|zoom|fly-through  Or set camera.keyframes in JSON
           --interpolation smooth|linear
         Cosmic Web
@@ -20,6 +20,11 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
           --view fixed|volume|follow|shell --radius 0.8 --slice 0.5 --depth 0.14
           --shell-radius 0.836 --shell-thickness 0.08332 --filament-emphasis 1
           Defaults to mesh 128, field 64, fixed slice and exposure 1.15
+        Galaxy (Cosmic Web with rotating tracers)
+          --mode galaxy --halo 1 --birth-step 706 --tracers 196608 --refine on|off --follow on|off
+          --anchor X,Y,Z    Optional halo search center in box widths
+          --disk-radius 5.2 --disk-thickness 0.045 --disk-tilt 14 --disk-azimuth 55
+          --disk-spin 1 --disk-light 1 --web-light 0.035
         Isolated cloud
           --start-time 0 --end-time 2 --preset warm|rotating|cold
           --solver tree|direct --compute cpu|gpu --dt N --epsilon N --theta N --workers N
@@ -74,6 +79,8 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
 
         // A range supplied in different units replaces the JSON range as a
         // whole. Conflicting units on the command line still fail validation.
+        if (flags.Keys.Any(k => k.StartsWith("--start-") || k.StartsWith("--end-")))
+            time = time with { StepKeys = null };
         if (flags.ContainsKey("--start-step") || flags.ContainsKey("--end-step"))
             time = time with { StartScale = null, EndScale = null, Progression = null, StartTime = null, EndTime = null };
         if (flags.ContainsKey("--start-scale") || flags.ContainsKey("--end-scale") ||
@@ -82,6 +89,11 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
 
         foreach (var (key, v) in flags)
         {
+            if (GalaxySettings.IsOption(key))
+            {
+                scene = scene with { Galaxy = (scene.Galaxy ?? new()).WithOption(key, v) };
+                continue;
+            }
             switch (key)
             {
                 case "--mode": scene = scene with { Mode = v }; break;
@@ -132,6 +144,9 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
                 default: throw new ArgumentException($"Unknown option {key}. See --help.");
             }
         }
+        if (time.StepKeys != null && job.Timeline.Duration > 0 && time.Duration != job.Timeline.Duration)
+            time = time with { StepKeys = time.StepKeys.Select(k => k == null ? throw new ArgumentException("Empty step key.") :
+                k with { Time = k.Time / (double)job.Timeline.Duration * (double)time.Duration }).ToArray() };
         if (camera.Keyframes != null && job.Timeline.Duration > 0 && time.Duration != job.Timeline.Duration)
         {
             double oldDuration = (double)job.Timeline.Duration;
@@ -150,7 +165,9 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
             throw new ArgumentException("Choose a different output directory to avoid replacing the input config, or use --resume.");
 
         var options = ValidateScene(scene, image, job.Backend, output.Directory);
-        if (options.Web != null && time.StartStep == null && time.EndStep == null)
+        if (options.Web is { Galaxy: { } galaxy } web && time == new TimelineConfig(time.Duration, time.Fps))
+            time = time with { EndStep = galaxy.Birth(web.Resolution) + web.Resolution/5 };
+        if (options.Web != null && time.StartStep == null && time.EndStep == null && time.StepKeys == null)
         {
             // Use the filament-rich interval for an unspecified range. Preserve
             // the usual physical endpoints for one-sided scale overrides.
@@ -186,7 +203,7 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
         Add("--n", s.Particles);
         Add("--exposure", r.Exposure);
         args.Add(r.Hud ? "--hud" : "--no-hud");
-        if (s.Mode == "web")
+        if (s.Mode is "web" or "galaxy")
         {
             if (s.Preset != null || s.Compute == "cpu" || s.Solver != null || s.Dt != null || s.Theta != null
                 || s.Epsilon != null || s.Workers != null || r.ParticleSize != null || r.Color != null)
@@ -220,6 +237,6 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
             Add("--particle-size", r.ParticleSize);
         }
         Add("--compute", s.Compute);
-        return Options.Parse(args.ToArray());
+        return Options.Parse(args.ToArray(), s.Galaxy);
     }
 }

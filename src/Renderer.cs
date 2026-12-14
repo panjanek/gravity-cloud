@@ -222,6 +222,11 @@ unsafe sealed class Renderer : IDisposable
     public (uint Width, uint Height) DrawWeb(WebMesh web, int steps, Camera camera, float depth, float exposure,
                                              string? png = null, bool caption = false, float rewindFraction = 0)
     {
+        if (web.Settings.Galaxy != null && steps > 0)
+        {
+            web.AdvanceTo(checked((int)web.Step + steps));
+            steps = 0;
+        }
         var cmd = StartFrame(out var swap);
         if (cmd == null) return default;
         web.Advance(cmd, steps, camera.View == WebView.Shell && camera.Shell.Emphasis > 0);
