@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "simulation": {
+    "mode": "cloud",
+    "particles": 65536,
+    "seed": 42,
+    "preset": "rotating",
+    "solver": "tree",
+    "compute": "gpu",
+    "theta": 0.5,
+    "dt": 0.001953125
+  },
+  "timeline": { "duration": 15, "fps": 60, "startTime": 0, "endTime": 2.5 },
+  "render": { "width": 1920, "height": 1080, "color": "speed", "particleSize": 1.2 },
+  "camera": { "preset": "orbit", "interpolation": "smooth" },
+  "output": { "directory": "renders/rotating-cloud", "resume": true }
+}

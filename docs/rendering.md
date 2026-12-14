@@ -1,0 +1,127 @@
+# Rendering PNG sequences
+
+**GravityCloud.Cli** uses the desktop application's physics and GPU renderer without opening windows. It writes one lossless PNG per video frame, plus a configuration, a manifest and a text log. It needs a working SDL video driver and GPU even for cloud simulations that compute gravity on the CPU. The interactive app and its `--capture-steps` diagnostic mode remain available.
+
+## First render
+
+Run from the repository root with .NET 10. This creates 60 images of a rotating cloud in a new directory.
+
+```sh
+dotnet run -c Release --project cli -- render --mode cloud --preset rotating --n 4096 --camera orbit --duration 2 --fps 30 --size 1280x720 --out renders/first
+```
+
+For Windows, publish the console executable with the following command. The framework-dependent build needs the .NET 10 runtime.
+
+```powershell
+dotnet publish cli -c Release -r win-x64 -p:SelfContained=false -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o .artifacts/win-x64
+$cli = '.\.artifacts\win-x64\GravityCloud.Cli.exe'
+& $cli --help
+```
+
+The [Cosmic Web example](../examples/cosmic-web.json) generates a 30-second 4K sequence at 60 FPS. The [cloud example](../examples/rotating-cloud.json) uses 65,536 particles, GPU Barnes–Hut and an orbiting camera. Start with a preview.
+
+```powershell
+& $cli render --config examples/cosmic-web.json --dry-run
+& $cli render --config examples/cosmic-web.json --preview-frames 0,450,900,1350,1799
+& $cli render --config examples/cosmic-web.json --resume
+```
+
+The five preview PNGs use the same timeline and filenames as the full job. The last preview still requires all 2,048 physics steps. For a smaller test, choose a separate folder and reduce the resolution and frame count.
+
+```powershell
+& $cli render --config examples/cosmic-web.json --size 1280x720 --duration 4 --fps 15 --steps-to-one 512 --out renders/test
+```
+
+## From the viewer
+
+Pause on a composition, then press **E** or click **Export**. The app writes `render-<timestamp>.json` in the capture directory (default `captures`) and assigns a new output folder beside it. The exported scene contains the current settings, image dimensions, camera position and orientation, and any fixed slice plane. It uses a static camera by default.
+
+```powershell
+$scene = Get-ChildItem captures/render-*.json | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+& $cli render --config $scene.FullName --dry-run
+& $cli render --config $scene.FullName --camera orbit --size 1920x1080 --duration 10 --fps 30
+```
+
+By default the export replays from step zero to the step you were viewing. At step zero it uses the standard simulation range. For a frozen orbit set both step endpoints to the same value. The renderer regenerates the simulation from the seed and current parameters. Changes in solver, time step or opening angle made partway through an interactive run cannot be reconstructed. Keep the same aspect ratio to preserve framing.
+
+## Settings
+
+Options on the command line override JSON regardless of order. All relative paths use the process working directory. Supply `--out` or `output.directory`. The output always includes a resolved `config.json` that can be used as input. Unknown JSON fields or arguments fail validation. Use `--help` for the complete list.
+
+| Purpose | Command-line arguments | JSON fields |
+|---|---|---|
+| Scene | `--mode cloud\|web`, `--n`, `--seed` | `simulation.mode`, `particles`, `seed` |
+| GPU API | `--backend auto\|direct3d12\|vulkan\|metal` | top-level `backend` |
+| Web | `--layout`, `--mesh`, `--field`, `--contrast`, `--steps-to-one` | `simulation.layout`, `gravityMesh`, `initialField`, `initialContrast`, `stepsToOne` |
+| Cloud | `--preset`, `--compute`, `--solver`, `--theta`, `--epsilon`, `--dt`, `--workers` | same names in `simulation` |
+| Video | `--duration`, `--fps` | `timeline.duration`, `fps` |
+| Image | `--size 1920x1080`, `--exposure`, `--hud`, `--no-hud` | `render.width`, `height`, `exposure`, `hud` |
+| Web view | `--view volume\|fixed\|follow`, `--radius`, `--slice`, `--depth` | `render.view`, `radius`, `slice`, `depth` |
+| Cloud appearance | `--color`, `--particle-size` | `render.color`, `particleSize` |
+| Camera | `--camera`, `--interpolation` | `camera.preset`, `interpolation`, optional `keyframes` |
+| Destination | `--out`, `--resume` | `output.directory`, `resume` |
+
+### Timing
+
+The default is 30 seconds at 60 FPS. The frame count is duration times FPS, rounded to the nearest integer with halves rounded up. Frame zero samples the start and the last frame samples the end. A one-frame job samples the start. Render time and display refresh have no effect on the trajectory.
+
+Choose one simulation range. Increasing video FPS adds output samples. Physics accuracy depends on the integration settings.
+
+- **Either mode** uses `--start-step` and `--end-step` (`timeline.startStep` and `endStep`). The start defaults to zero. A step range overrides the physical units in a JSON scene.
+- **Cosmic Web** uses `--start-scale 0.025 --end-scale 1` (`startScale`, `endScale`). The default `--progression logarithmic` spends equal time in equal intervals of ln(a). Choose `linear` to spend more time on late structure. The CLI defaults to 2,048 steps to a = 1. An export uses the viewer's integration resolution. Values above 1 continue expansion.
+- **Isolated cloud** uses `--start-time 0 --end-time 2` (`startTime`, `endTime`) in simulation units. `--dt` sets the integration step.
+
+The cloud interpolates the positions and velocities in consecutive snapshots. Cosmic Web uses the GPU's staggered velocity to undo a fraction of the last drift before computing periodic copies. Neither method changes subsequent gravity calculations.
+
+### Camera
+
+Choose `static` (default), `orbit` (90° yaw), `zoom` (2×) or `fly-through` (move along the initial viewing direction). A CLI preset replaces the JSON keyframes. For a custom path, supply a JSON array under `camera.keyframes`.
+
+```json
+{
+  "camera": {
+    "interpolation": "smooth",
+    "keyframes": [
+      { "time": 0, "yaw": 0, "zoom": 1 },
+      { "time": 15, "yaw": 30, "pitch": 10, "zoom": 1.2 },
+      { "time": 30, "yaw": 75, "pitch": 20, "zoom": 1.6 }
+    ]
+  }
+}
+```
+
+Times are increasing seconds from the start of the video. A duration override rescales the keyframe times. Before the first keyframe and after the last, the camera holds its pose. The angles `yaw`, `pitch` and `roll` are degrees relative to the starting orientation. Use intermediate keyframes for arcs over 180°. Each key can set an absolute `target` of `[x,y,z]`, a positive zoom multiplier, `exposure` and a volume `radius`. Omitted values use the starting pose and render settings. Web targets are in box widths and may cross periodic boundaries.
+
+Orientations use quaternion interpolation. Zoom is logarithmic. The default `smooth` eases into and out of each keyframe. Choose `linear` to move at a constant rate within each segment. Exported cameras include the starting quaternion in XYZW order, pivot, distance and reference distance.
+
+## Output and recovery
+
+- Each frame is written to a temporary file and renamed to `frame-000000.png`, `frame-000001.png`, etc. Keep the order when importing as an image sequence. Set the video editor's playback rate to `timeline.fps`.
+- `manifest.json` contains the frame count, FPS, backend, job fingerprint, status and SHA-256 checksums. `render.log` records progress, step numbers, render throughput and ETA. The rate after the first frame excludes the initial seek.
+- **Ctrl+C** requests a clean stop after the current operation. Exit codes are 0 for success, 130 for cancellation and 1 for an error. An interrupted job can be continued with the original command and `--resume`.
+- Resume verifies each selected PNG and recomputes missing or damaged frames. The solver replays from the seed through the last required step. An abrupt shutdown may require re-rendering up to 15 additional images since the last manifest update. Use the same build, GPU and driver for consistency. The cloud blends particles into a floating-point image. Repeated Vulkan renders showed occasional differences of one 8-bit intensity level.
+- A different resolution, camera, timeline, simulation or actual graphics backend requires a separate directory or explicit `--overwrite`. Overwrite refuses to leave old numbered images outside the selection. It never cleans a directory recursively.
+- `--dry-run` validates the scene and reports the frame count, simulation range and uncompressed image volume without initializing SDL or writing files. Disk permissions, existing output compatibility and GPU memory are checked when running the job.
+
+To encode with an installed FFmpeg, run the following command after the full example completes.
+
+```sh
+ffmpeg -framerate 60 -i renders/cosmic-web/frame-%06d.png -c:v libx264 -crf 16 -pix_fmt yuv420p cosmic-web.mp4
+```
+
+## Measured output speed
+
+Windows x64, Intel Arc 140T, Direct3D 12, .NET 10 Release. Each run rendered a 20-frame orbit from steps 493 through 512 with 8 million particles, a 256³ gravity mesh, a 128³ initial field and 512 steps to a = 1. Rates cover frames 2–20 and include one solver step per frame, projection, readback, PNG compression, writing and hashing. Total times also include startup and replay to step 493.
+
+| Image size | PNGs/s | Mean PNG size | Total for the 20-frame job |
+|---|---:|---:|---:|
+| 1920 × 1080 | 5.13 | 1.87 MB | 47.3 s |
+| 3840 × 2160 | 1.88 | 5.86 MB | 47.0 s |
+
+```powershell
+foreach ($size in '1920x1080','3840x2160') {
+    & $cli render --mode web --steps-to-one 512 --camera orbit --duration 1 --fps 20 --start-step 493 --end-step 512 --size $size --out "renders/bench-$size"
+}
+```
+
+The offline web shader scales its two density filters with the output height through 4K. The cloud scales sprites proportionally. Both use a lossless PNG row filter and low compression level for throughput. Frame size depends on how much structure is visible. The 4K sample average would give about 10.6 GB for 1,800 similar frames. Reserve extra space for variations and the encoded video.

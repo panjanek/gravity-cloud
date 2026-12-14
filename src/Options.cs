@@ -16,6 +16,8 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals
     };
 
+    public static readonly string[] Colors = ["ice", "speed", "radial"];
+
     public const string Usage = """
         Gravity Cloud
           --mode cloud|web    Isolated cloud (default) or GPU Cosmic Web
@@ -98,7 +100,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 case "--dt": dt = double.Parse(Next()); break;
                 case "--workers": workers = int.Parse(Next()); break;
                 case "--backend": backend = Next(); break;
-                case "--color": color = Array.IndexOf(new[] { "ice", "speed", "radial" }, Next()); break;
+                case "--color": color = Array.IndexOf(Colors, Next()); break;
                 case "--exposure": exposure = float.Parse(Next()); break;
                 case "--particle-size": particleSize = float.Parse(Next()); break;
                 case "--fullscreen": fullscreen = true; break;

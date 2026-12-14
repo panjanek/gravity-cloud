@@ -1,0 +1,82 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace GravityCloud;
+
+// Shared between the interactive exporter, the console and saved render jobs.
+// Nullable simulation parameters belong to one solver or take a preset default.
+sealed record SceneConfig(string Mode = "cloud", int Seed = 42, int? Particles = null,
+    string? Layout = null, int? GravityMesh = null, int? InitialField = null,
+    double? InitialContrast = null, int? StepsToOne = null,
+    string? Preset = null, string? Compute = null, string? Solver = null,
+    double? Theta = null, double? Epsilon = null, double? Dt = null, int? Workers = null)
+{
+    public static SceneConfig From(Model m, WebSettings? web, bool gpu) => web != null
+        ? new("web", web.Seed, web.Count, web.Glass ? "glass" : "lattice", web.Mesh,
+            web.Field, web.Contrast, web.Resolution)
+        : new("cloud", m.Seed, m.N, Preset: m.Preset, Compute: gpu ? "gpu" : "cpu",
+            Solver: m.Solver, Theta: m.Theta, Epsilon: m.Epsilon, Dt: m.Dt, Workers: m.Workers);
+}
+
+sealed record TimelineConfig(decimal Duration = 30, int Fps = 60,
+    double? StartScale = null, double? EndScale = null, string? Progression = null,
+    double? StartTime = null, double? EndTime = null, int? StartStep = null, int? EndStep = null);
+
+sealed record ImageConfig(int Width = 1920, int Height = 1080, float Exposure = 1,
+    string? View = null, float? Radius = null, float? Slice = null, float? Depth = null,
+    string? Color = null, float? ParticleSize = null, bool Hud = false,
+    int Supersampling = 1, float MotionBlur = 0)
+{
+    public static ImageConfig From(int width, int height, float exposure, bool hud, Camera camera,
+        float depth, int color, float particleSize) => camera.Orthographic
+        ? new(width, height, exposure, camera.View.ToString().ToLowerInvariant(), camera.Radius,
+            camera.Slice, depth, Hud: hud)
+        : new(width, height, exposure, Color: Options.Colors[color], ParticleSize: particleSize, Hud: hud);
+}
+
+sealed record CameraKey(double Time, float Yaw = 0, float Pitch = 0, float Roll = 0,
+    float Zoom = 1, float[]? Target = null, float? Exposure = null, float? Radius = null);
+
+sealed record CameraConfig(string? Preset = null, string Interpolation = "smooth",
+    CameraKey[]? Keyframes = null, float[]? Target = null, float[]? Rotation = null,
+    float? Distance = null, float? ReferenceDistance = null, float[]? PlaneNormal = null,
+    float PlaneOffset = 0)
+{
+    public static CameraConfig From(Camera c) => new(
+        Target: [c.Pivot.X, c.Pivot.Y, c.Pivot.Z],
+        Rotation: [c.Rotation.X, c.Rotation.Y, c.Rotation.Z, c.Rotation.W],
+        Distance: c.Distance, ReferenceDistance: c.ReferenceDistance,
+        PlaneNormal: c.Orthographic && c.View == WebView.Fixed
+            ? [c.SliceNormal.X, c.SliceNormal.Y, c.SliceNormal.Z] : null,
+        PlaneOffset: c.PlaneOffset);
+}
+
+sealed record OutputConfig(string? Directory = null, string Format = "png", bool Resume = false);
+
+sealed record RenderConfig
+{
+    public int Version { get; init; } = 1;
+    public string Backend { get; init; } = "auto";
+    public SceneConfig Simulation { get; init; } = new();
+    public TimelineConfig Timeline { get; init; } = new();
+    public ImageConfig Render { get; init; } = new();
+    public CameraConfig Camera { get; init; } = new();
+    public OutputConfig Output { get; init; } = new();
+
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+        AllowDuplicateProperties = false
+    };
+
+    public static RenderConfig Load(string path) =>
+        JsonSerializer.Deserialize<RenderConfig>(File.ReadAllText(path), Json)
+        ?? throw new ArgumentException("Expected a render configuration.");
+
+    public string Serialize() => JsonSerializer.Serialize(this, Json);
+}

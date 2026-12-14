@@ -16,6 +16,7 @@ unsafe sealed class WebMesh : IDisposable
     enum Kernel { ClearGrid, Deposit, ForwardFFT, InverseFFT, Gradient, Advance, Project, Shade }
     readonly SDL_GPUComputePipeline*[] pipelines = new SDL_GPUComputePipeline*[8];
     readonly SDL_GPUDevice* gpu;
+    readonly bool offline;
     readonly SDL_GPUBuffer* particles;
     readonly SDL_GPUTransferBuffer* initial;
     SDL_GPUBuffer* field;
@@ -36,9 +37,10 @@ unsafe sealed class WebMesh : IDisposable
     }
 
     public WebMesh(SDL_GPUDevice* device, SDL_GPUShaderFormat format, WebSettings settings,
-                   Dictionary<int, Vector3[]> glassCache)
+                   Dictionary<int, Vector3[]> glassCache, bool offline = false)
     {
         gpu = device;
+        this.offline = offline;
         Settings = settings;
         try
         {
@@ -73,7 +75,12 @@ unsafe sealed class WebMesh : IDisposable
         foreach (Kernel k in Enum.GetValues<Kernel>())
         {
             if (pipelines[(int)k] != null && k is Kernel.ClearGrid or Kernel.Shade) continue;
-            string name = k.ToString();
+            string name = k switch
+            {
+                Kernel.Shade when offline => "offline",
+                Kernel.Project when offline => "projectOffline",
+                _ => k.ToString()
+            };
             string prefix = M == 256 && k is not (Kernel.ClearGrid or Kernel.Shade) ? "web256" : "web";
             byte[] bytes = LoadShader($"{prefix}.{char.ToLowerInvariant(name[0])}{name[1..]}.comp", format);
             fixed (byte* code = bytes, entry = format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL ? "main0"u8 : "main"u8)
@@ -269,11 +276,12 @@ unsafe sealed class WebMesh : IDisposable
         finally { SDL_ReleaseGPUFence(gpu, fence); }
     }
 
-    public void AdvanceTo(int target)
+    public void AdvanceTo(int target, CancellationToken cancel = default)
     {
         if (target < Step) throw new ArgumentOutOfRangeException(nameof(target));
         while (Step < target)
         {
+            cancel.ThrowIfCancellationRequested();
             var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
             Advance(cmd, (int)Math.Min(target - Step, BatchSize));
             SubmitAndWait(cmd);
@@ -281,7 +289,7 @@ unsafe sealed class WebMesh : IDisposable
     }
 
     public void Project(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* output, uint width, uint height,
-                        Camera camera, float depth, float exposure)
+                        Camera camera, float depth, float exposure, float rewindFraction = 0)
     {
         // Reuse FFT storage for the projected histogram. Round up the last clear group.
         uint alignment = width * height > 65535 * 256 ? GroupsPerRow * 256 : 256;
@@ -321,6 +329,7 @@ unsafe sealed class WebMesh : IDisposable
         Parameters p = new()
         {
             Count = Count,
+            Dt = rewindFraction * (float)Settings.StepSize,
             Center = new(camera.Pivot + normal * offset, halfDepth),
             Right = new(camera.Right * pixels, 0),
             Down = new(-camera.Up * pixels, 0),

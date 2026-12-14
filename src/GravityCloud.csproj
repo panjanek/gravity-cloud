@@ -12,5 +12,6 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="4.159.0" />
     <EmbeddedResource Include="Shaders/Compiled/*" />
     <InternalsVisibleTo Include="GravityCloud.Tests" />
+    <InternalsVisibleTo Include="GravityCloud.Cli" />
   </ItemGroup>
 </Project>

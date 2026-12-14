@@ -11,6 +11,7 @@ TestResults/
 
 # Local runs and published builds
 /captures/
+/renders/
 /.artifacts/
 
 # Desktop metadata

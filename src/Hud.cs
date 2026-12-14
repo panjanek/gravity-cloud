@@ -7,7 +7,7 @@ static class Caption
 {
     internal static string Family => OperatingSystem.IsWindows() ? "Segoe UI" : OperatingSystem.IsMacOS() ? "Helvetica Neue" : "DejaVu Sans";
 
-    public static void Web(SKCanvas c, int width, int height, WebMesh web)
+    public static void Web(SKCanvas c, int width, int height, WebMesh web, double rewind = 0)
     {
         c.Scale(Math.Min(width / 630f, Math.Clamp(height / 840f, 0.9f, 2)));
         using var paint = new SKPaint { IsAntialias = true, Color = new SKColor(5, 13, 30, 210) };
@@ -18,11 +18,12 @@ static class Caption
         c.DrawText($"Cosmic Web    ·    {web.Settings.Count:N0} particles    ·    Seed {web.Settings.Seed}",
             34, 46, SKTextAlign.Left, font, paint);
         paint.Color = new(95, 231, 210);
-        c.DrawText($"Step {web.Step}     a = {web.Settings.ScaleLabel(web.Step)}     z = {web.Settings.Redshift(web.Step):0.00}",
+        double step = web.Step - rewind;
+        c.DrawText($"Step {step:0.##}     a = {web.Settings.ScaleLabel(step)}     z = {web.Settings.Redshift(step):0.00}",
             34, 69, SKTextAlign.Left, font, paint);
     }
 
-    public static void Paint(SKCanvas c, int width, int height, Model model, Diagnostics stats, int color)
+    public static void Paint(SKCanvas c, int width, int height, Model model, Diagnostics stats, int color, double rewind = 0)
     {
         float scale = Math.Min(width / 630f, Math.Clamp(height / 840f, 0.9f, 2));
         c.Scale(scale);
@@ -44,7 +45,7 @@ static class Caption
             31, 72, 14, new(90, 230, 209), true);
         Text($"{model.N:N0} bodies", w-30, 45, 17, white, true, true);
         Text(model.Solver == "tree" ? $"Barnes–Hut   θ {model.Theta:0.##}" : "Direct", w-30, 70, 14, muted, false, true);
-        Text($"t  {stats.Time:0.000}     /     Step {stats.Step:N0}", 30, h-54, 16, white, true);
+        Text($"t  {stats.Time - rewind*model.Dt:0.000}     /     Step {stats.Step - rewind:#,0.##}", 30, h-54, 16, white, true);
         string mode = color switch { 1 => "Speed", 2 => "Radial velocity", _ => "Ice" };
         Text($"{mode}     ·     Seed {model.Seed}", 30, h-30, 14, muted);
     }

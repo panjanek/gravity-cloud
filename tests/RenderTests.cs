@@ -1,0 +1,212 @@
+using GravityCloud.Cli;
+using System.Numerics;
+using System.Text.Json;
+using NUnit.Framework;
+
+namespace GravityCloud.Tests;
+
+[TestFixture]
+[SetCulture("en-US")]
+public sealed class RenderTests
+{
+    string root = "";
+    string JobPath => Path.Combine(root, "scene.json");
+    string Folder => Path.Combine(root, "frames");
+
+    [SetUp]
+    public void Start() => root = Directory.CreateTempSubdirectory("gravity-film-").FullName;
+
+    [TearDown]
+    public void Clean() => Directory.Delete(root, true);
+
+    RenderRequest Job(params string[] args) => RenderRequest.Parse(["render", "--out", Folder, ..args]);
+
+    [Test]
+    public void WebTimingUsesBothEndpointsAndFractionalFrames()
+    {
+        var job = Job("--mode", "web", "--preview-frames", "1799,0,1,1");
+        Assert.That(job.Preview, Is.EqualTo(new[] { 0,1,1799 }));
+        var t = new Timeline(job);
+        Assert.That(t.Count, Is.EqualTo(1800));
+        Assert.That(t.Sample(0), Is.EqualTo((0d, 0d)));
+        Assert.That(t.Sample(1).Step, Is.EqualTo(2048.0/1799).Within(1e-10));
+        Assert.That(t.Sample(1799), Is.EqualTo((30d, 2048d)));
+
+        var linear = new Timeline(Job("--mode", "web", "--start-scale", "0.5",
+            "--end-scale", "1.5", "--duration", "1", "--fps", "3", "--progression", "linear"));
+        Assert.That(linear.Sample(1).Step, Is.EqualTo(2048));
+        Assert.That(linear.Sample(2).Step, Is.GreaterThan(2048));
+        var still = new Timeline(Job("--mode", "web", "--start-scale", "1"));
+        Assert.That(still.Sample(123).Step, Is.EqualTo(still.Sample(0).Step));
+    }
+
+    [Test]
+    public void JsonOverridesAndDryRunRequireNoGraphicsOrFiles()
+    {
+        File.WriteAllText(JobPath, """
+        {"simulation":{"preset":"rotating","particles":1024,"dt":0.001},
+         "timeline":{"duration":2,"fps":10,"startTime":0.1,"endTime":0.8},
+         "render":{"width":1280,"height":720},
+         "camera":{"keyframes":[{"time":0},{"time":2,"target":[0,1,0],"zoom":2,"yaw":90,"exposure":2}]}}
+        """);
+        var shorter = Job("--duration", "1", "--config", JobPath, "--end-step", "42");
+        Assert.That(new Timeline(shorter).LastStep, Is.EqualTo(42));
+        Assert.That(new CameraPath(shorter, 1).Apply(1), Is.EqualTo(2));
+        var job = Job("--size", "1920x1080", "--fps", "5", "--config", JobPath, "--dry-run");
+        Assert.That(job.Options.Width, Is.EqualTo(1920));
+        Assert.That(job.Options.Model.Preset, Is.EqualTo("rotating"));
+        var t = new Timeline(job);
+        Assert.That(t.Count, Is.EqualTo(10));
+        Assert.That(t.Sample(0).Step, Is.EqualTo(100));
+        Assert.That(t.Sample(9).Step, Is.EqualTo(800));
+        var camera = new CameraPath(job, t.Duration);
+        Assert.That(camera.Apply(1), Is.EqualTo(1.5));
+        Assert.That(camera.Camera.Pivot.Y, Is.EqualTo(0.5));
+        Assert.That(camera.Camera.Forward.X, Is.EqualTo(-Math.Sqrt(0.5)).Within(1e-5));
+        camera.Apply(2);
+        Assert.That(camera.Camera.Distance, Is.EqualTo(1.55f));
+        Cli.Program.Run(job, default);
+        Assert.That(Directory.Exists(Folder), Is.False);
+    }
+
+    [TestCase((int)WebView.Fixed)]
+    [TestCase((int)WebView.Volume)]
+    [TestCase((int)WebView.Follow)]
+    public void ExportRecoversCameraIncludingPannedFixedPlane(int view)
+    {
+        var c = Camera.Web(0.65f, (WebView)view, 0.9f);
+        c.Apply(new(0,"orbit",Dx:0.21f,Dy:0.08f),1.6f,[]);
+        c.Apply(new(0,"pan",Dx:0.1f),1.6f,[]);
+        c.Apply(new(0,"dolly",Amount:2),1.6f,[]);
+        var opts = Options.Parse(["--mode", "web"]);
+        var config = new RenderConfig
+        {
+            Camera = CameraConfig.From(c),
+            Simulation = SceneConfig.From(opts.Model, opts.Web, false),
+            Render = ImageConfig.From(1024, 640, 1.3f, false, c, 0.3f, 0, 1)
+        };
+        File.WriteAllText(JobPath, config.Serialize());
+        var job = Job("--config", JobPath);
+        var path = new CameraPath(job, 30);
+        Assert.That(path.Apply(15), Is.EqualTo(1.3f));
+        Assert.That(path.Camera.Pivot, Is.EqualTo(c.Pivot));
+        Assert.That(path.Camera.Distance, Is.EqualTo(c.Distance));
+        Assert.That(path.Camera.Radius, Is.EqualTo(c.Radius));
+        Assert.That(Vector3.Distance(path.Camera.Forward, c.Forward), Is.LessThan(1e-6));
+        Assert.That(path.Camera.PlaneOffset, Is.EqualTo(c.PlaneOffset).Within(1e-6));
+        Assert.That(path.Camera.View, Is.EqualTo(c.View));
+        if (c.View != WebView.Volume)
+            Assert.That(Vector3.Distance(path.Camera.SliceNormal, c.SliceNormal), Is.LessThan(1e-6));
+    }
+
+    [TestCase("--mode web --start-time 1")]
+    [TestCase("--mode web --start-scale 0.01")]
+    [TestCase("--mode web --compute cpu")]
+    [TestCase("--start-step 10 --end-step 5")]
+    [TestCase("--preview-frames 1800")]
+    [TestCase("--end-step 1 --end-time 0.5")]
+    [TestCase("--camera unknown")]
+    [TestCase("--overwrite --resume")]
+    [TestCase("--fps 0")]
+    [TestCase("--duration -1")]
+    public void RejectsBadArguments(string args)
+    {
+        Assert.Throws<ArgumentException>(() => Cli.Program.Run(Job(["--dry-run", ..args.Split(' ')]), default));
+        Assert.That(Directory.Exists(Folder), Is.False);
+    }
+
+    [Test]
+    public void StrictConfigAndCameraValidation()
+    {
+        File.WriteAllText(JobPath, """{"render":{"hight":720}}""");
+        Assert.Throws<JsonException>(() => Job("--config", JobPath));
+        File.WriteAllText(JobPath, """{"camera":{"keyframes":[{"time":2},{"time":1}]}}""");
+        Assert.Throws<ArgumentException>(() => new CameraPath(Job("--config", JobPath), 3));
+    }
+
+    [Test]
+    public void ResumeVerifiesContentSettingsAndAtomicPublication()
+    {
+        var job = Job("--duration", "1", "--fps", "3", "--preview-frames", "1");
+        var t = new Timeline(job);
+        using (var files = new Sequence(job, t, "vulkan"))
+        {
+            files.Write(1, file => File.WriteAllText(file, "good"));
+            Assert.Throws<IOException>(() => files.Write(2, file =>
+            {
+                File.WriteAllText(file, "partial");
+                throw new IOException("test");
+            }));
+            files.Save("cancelled");
+        }
+        Assert.That(Directory.GetFiles(Folder, "*.tmp"), Is.Empty);
+        Assert.That(File.Exists(Path.Combine(Folder,"frame-000002.png")), Is.False);
+        Assert.Throws<IOException>(() => new Sequence(job, t, "vulkan"));
+        var resumed = Job("--config", Path.Combine(Folder, "config.json"), "--resume");
+        Assert.Throws<IOException>(() => new Sequence(resumed, t, "direct3d12"));
+        Assert.Throws<IOException>(() => new Sequence(Job("--seed", "4", "--resume"), t, "vulkan"));
+        using var run = new Sequence(resumed, t, "vulkan");
+        Assert.That(run.Verified(1), Is.True);
+        Assert.That(run.Verified(0), Is.False);
+        File.WriteAllText(Path.Combine(Folder, "frame-000001.png"), "changed");
+        Assert.That(run.Verified(1), Is.False);
+    }
+
+    [TestCase("cloud")]
+    [TestCase("web")]
+    [NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public void GpuRenderReplayReproducesFractionalSamples(string mode)
+    {
+        string[] scene = mode == "web"
+            ? ["--n","262144","--mesh","128","--field","64","--layout","lattice","--steps-to-one","256"]
+            : ["--n","1024","--dt","0.01"];
+        string[] args = ["--mode",mode, ..scene, "--size","345x233", "--duration","1","--fps","7",
+            "--end-step","3","--backend",Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto"];
+        Cli.Program.Run(Job(args), default);
+        string file = Path.Combine(Folder,"frame-000003.png");
+        using var original = SkiaSharp.SKBitmap.Decode(file);
+        int Difference(string other)
+        {
+            using var bitmap = SkiaSharp.SKBitmap.Decode(other);
+            Assert.That(bitmap.Info, Is.EqualTo(original.Info));
+            return original.Bytes.Zip(bitmap.Bytes, (a,b) => Math.Abs(a-b)).Max();
+        }
+        int tolerance = mode == "web" ? 0 : 1;
+        // The intermediate sample must differ from *both* neighboring solves.
+        Assert.That(Difference(Path.Combine(Folder,"frame-000002.png")), Is.GreaterThan(tolerance));
+        Assert.That(Difference(Path.Combine(Folder,"frame-000004.png")), Is.GreaterThan(tolerance));
+        File.WriteAllText(file,"truncated");
+        Cli.Program.Run(Job([..args, "--resume"]), default);
+        // The cloud blends into a floating-point target. GPU replays can differ
+        // by one quantization level. Web histogram accumulation uses integers.
+        Assert.That(Difference(file), Is.LessThanOrEqualTo(tolerance));
+        Assert.That(Directory.GetFiles(Folder, "*.png"), Has.Length.EqualTo(7));
+    }
+
+    [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public unsafe void GpuRenderDriftInterpolatesAcrossPeriodicBoundary()
+    {
+        var job = Job("--mode","web","--n","262144","--mesh","128","--field","64","--layout","lattice",
+            "--size","480x300","--backend",Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto");
+        Renderer.Check(SDL.SDL3.SDL_Init(SDL.SDL_InitFlags.SDL_INIT_VIDEO));
+        try
+        {
+            using var renderer = new Renderer(null, job.Options, offline: true);
+            using var web = renderer.CreateWeb(job.Options.Web!);
+            int n = web.Settings.Count;
+            // End at x=8 after drifting 16 cells from x=120 through the seam.
+            var data = new Vector4[2*n];
+            Array.Fill(data, new Vector4(8,64,64,1), 0, n);
+            Array.Fill(data, new Vector4(16/(float)web.Settings.StepSize,0,0,0), n, n);
+            web.Initialize(data);
+            var cam = Camera.Web();
+            cam.SetPose(new(1,0.5f,0.5f), Quaternion.Identity, cam.Distance, cam.ReferenceDistance);
+            string path = Path.Combine(root,"seam.png");
+            renderer.DrawWeb(web,0,cam,0.2f,1,path,rewindFraction:0.5f);
+            using var bitmap = SkiaSharp.SKBitmap.Decode(path);
+            Assert.That(bitmap.GetPixel(240,150).Red, Is.GreaterThan(200));
+            Assert.That(bitmap.GetPixel(265,150).Red, Is.LessThan(20));
+        }
+        finally { SDL.SDL3.SDL_Quit(); }
+    }
+}

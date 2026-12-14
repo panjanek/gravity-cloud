@@ -1,0 +1,204 @@
+using System.Globalization;
+
+namespace GravityCloud.Cli;
+
+sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
+    bool Overwrite, int[]? Preview)
+{
+    public const string Usage = """
+        GravityCloud.Cli render [--config FILE] [options] --out DIRECTORY
+        Command-line options override JSON. Paths are relative to the working directory.
+          --mode cloud|web --n COUNT --seed 42 --backend auto|direct3d12|vulkan|metal
+          --duration 30 --fps 60 --size 1920x1080 --exposure 1 --hud
+          --start-step N --end-step N        Fixed steps in either mode
+          --camera static|orbit|zoom|fly-through  Or set camera.keyframes in JSON
+          --interpolation smooth|linear
+        Cosmic Web
+          --start-scale 0.025 --end-scale 1 --progression logarithmic|linear
+          --mesh 128|256 --field 64|128|256 --contrast 0.165 --layout glass|lattice
+          --steps-to-one 256|512|1024|2048  (default 2048)
+          --view volume|fixed|follow --radius 0.8 --slice 0.5 --depth 0.2
+        Isolated cloud
+          --start-time 0 --end-time 2 --preset warm|rotating|cold
+          --solver tree|direct --compute cpu|gpu --dt N --epsilon N --theta N --workers N
+          --color speed|ice|radial --particle-size 1
+        Output
+          --preview-frames 0,450,900,1799   Original frame numbers, zero-based
+          --resume                          Verify completed frames and replay physics
+          --overwrite                       Replace existing output for this sequence
+          --dry-run                         Validate and print plan without GPU or writes
+        """;
+
+    public static RenderRequest Parse(string[] args)
+    {
+        if (args.Length < 1 || args[0] != "render") throw new ArgumentException("Expected 'render'. See --help.");
+        string? configPath = null;
+        bool dryRun = false, overwrite = false, resume = false;
+        int[]? preview = null;
+        var flags = new Dictionary<string, string>();
+        for (int i = 1; i < args.Length; i++)
+        {
+            string key = args[i];
+            switch (key)
+            {
+                case "--dry-run": dryRun = true; continue;
+                case "--resume": resume = true; continue;
+                case "--overwrite": overwrite = true; continue;
+                case "--hud": case "--no-hud": flags.Add(key, ""); continue;
+            }
+            if (!key.StartsWith("--") || ++i >= args.Length || args[i].StartsWith("--"))
+                throw new ArgumentException($"Expected an option and value near {key}.");
+            if (key == "--config")
+            {
+                if (configPath != null) throw new ArgumentException("Specify just one --config.");
+                configPath = args[i];
+            }
+            else flags.Add(key, args[i]);
+        }
+
+        var job = configPath == null ? new RenderConfig() : RenderConfig.Load(configPath);
+        if (job.Version != 1) throw new ArgumentException("Expected render config version 1.");
+        var scene = job.Simulation;
+        var image = job.Render;
+        var camera = job.Camera;
+        var output = job.Output;
+        var time = job.Timeline;
+        if (overwrite && resume) throw new ArgumentException("Choose --resume or --overwrite.");
+        if (overwrite || resume) output = output with { Resume = resume };
+
+        // A range supplied in different units replaces the JSON range as a
+        // whole. Conflicting units on the command line still fail validation.
+        if (flags.ContainsKey("--start-step") || flags.ContainsKey("--end-step"))
+            time = time with { StartScale = null, EndScale = null, Progression = null, StartTime = null, EndTime = null };
+        if (flags.ContainsKey("--start-scale") || flags.ContainsKey("--end-scale") ||
+            flags.ContainsKey("--start-time") || flags.ContainsKey("--end-time"))
+            time = time with { StartStep = null, EndStep = null };
+
+        foreach (var (key, v) in flags)
+        {
+            switch (key)
+            {
+                case "--mode": scene = scene with { Mode = v }; break;
+                case "--seed": scene = scene with { Seed = int.Parse(v) }; break;
+                case "--n": scene = scene with { Particles = int.Parse(v) }; break;
+                case "--backend": job = job with { Backend = v }; break;
+                case "--layout": scene = scene with { Layout = v }; break;
+                case "--mesh": scene = scene with { GravityMesh = int.Parse(v) }; break;
+                case "--field": scene = scene with { InitialField = int.Parse(v) }; break;
+                case "--contrast": scene = scene with { InitialContrast = double.Parse(v) }; break;
+                case "--steps-to-one": case "--resolution": scene = scene with { StepsToOne = int.Parse(v) }; break;
+                case "--preset": scene = scene with { Preset = v }; break;
+                case "--compute": scene = scene with { Compute = v }; break;
+                case "--solver": scene = scene with { Solver = v }; break;
+                case "--theta": scene = scene with { Theta = double.Parse(v) }; break;
+                case "--dt": scene = scene with { Dt = double.Parse(v) }; break;
+                case "--epsilon": scene = scene with { Epsilon = double.Parse(v) }; break;
+                case "--workers": scene = scene with { Workers = int.Parse(v) }; break;
+                case "--duration": time = time with { Duration = decimal.Parse(v) }; break;
+                case "--fps": time = time with { Fps = int.Parse(v) }; break;
+                case "--start-scale": time = time with { StartScale = double.Parse(v) }; break;
+                case "--end-scale": time = time with { EndScale = double.Parse(v) }; break;
+                case "--progression": time = time with { Progression = v }; break;
+                case "--start-time": time = time with { StartTime = double.Parse(v) }; break;
+                case "--end-time": time = time with { EndTime = double.Parse(v) }; break;
+                case "--start-step": time = time with { StartStep = int.Parse(v) }; break;
+                case "--end-step": time = time with { EndStep = int.Parse(v) }; break;
+                case "--size":
+                    string[] size = v.Split('x');
+                    if (size.Length != 2) throw new ArgumentException("Expected --size WIDTHxHEIGHT.");
+                    image = image with { Width = int.Parse(size[0]), Height = int.Parse(size[1]) };
+                    break;
+                case "--exposure": image = image with { Exposure = float.Parse(v) }; break;
+                case "--view": case "--slice-mode": image = image with { View = v }; break;
+                case "--radius": image = image with { Radius = float.Parse(v) }; break;
+                case "--slice": image = image with { Slice = float.Parse(v) }; break;
+                case "--depth": image = image with { Depth = float.Parse(v) }; break;
+                case "--color": image = image with { Color = v }; break;
+                case "--particle-size": image = image with { ParticleSize = float.Parse(v) }; break;
+                case "--hud": case "--no-hud": image = image with { Hud = key == "--hud" }; break;
+                case "--camera": camera = camera with { Preset = v, Keyframes = null }; break;
+                case "--interpolation": camera = camera with { Interpolation = v }; break;
+                case "--out": output = output with { Directory = v }; break;
+                case "--preview-frames": preview = v.Split(',').Select(int.Parse).Distinct().Order().ToArray(); break;
+                default: throw new ArgumentException($"Unknown option {key}. See --help.");
+            }
+        }
+        if (camera.Keyframes != null && job.Timeline.Duration > 0 && time.Duration != job.Timeline.Duration)
+        {
+            double oldDuration = (double)job.Timeline.Duration;
+            camera = camera with { Keyframes = camera.Keyframes.Select(k =>
+                k == null ? throw new ArgumentException("Empty camera keyframe.") :
+                k with { Time = k.Time / oldDuration * (double)time.Duration }).ToArray() };
+        }
+        if (output.Format != "png" || image.Supersampling != 1 || image.MotionBlur != 0)
+            throw new ArgumentException("Only PNG, supersampling 1 and motionBlur 0 are supported.");
+        if (string.IsNullOrWhiteSpace(output.Directory))
+            throw new ArgumentException("Specify --out or output.directory.");
+        output = output with { Directory = Path.GetFullPath(output.Directory) };
+        if (File.Exists(output.Directory)) throw new ArgumentException("Output must be a directory.");
+        if (configPath != null && Path.GetFullPath(configPath).Equals(Path.Combine(output.Directory, "config.json"),
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) && !output.Resume)
+            throw new ArgumentException("Choose a different output directory to avoid replacing the input config, or use --resume.");
+
+        var options = ValidateScene(scene, image, job.Backend, output.Directory);
+        var view = Camera.Web(options.Slice, options.View, options.Radius);
+        job = job with
+        {
+            Simulation = SceneConfig.From(options.Model, options.Web, options.UseGpu),
+            Timeline = time,
+            Render = ImageConfig.From(image.Width, image.Height, image.Exposure, image.Hud,
+                options.Web == null ? new Camera() : view, options.Depth, options.Color, options.ParticleSize),
+            Camera = camera, Output = output
+        };
+        return new(job, options, dryRun, overwrite, preview);
+    }
+
+    // Use the same preset defaults and numeric limits as the interactive app.
+    static Options ValidateScene(SceneConfig s, ImageConfig r, string backend, string directory)
+    {
+        List<string> args = ["--mode", s.Mode, "--backend", backend, "--size", $"{r.Width}x{r.Height}", "--out", directory];
+        void Add(string name, object? value)
+        {
+            if (value == null) return;
+            string text = Convert.ToString(value, CultureInfo.InvariantCulture)!;
+            if (text.StartsWith("--")) throw new ArgumentException($"Invalid value for {name}.");
+            args.Add(name);
+            args.Add(text);
+        }
+        Add("--seed", s.Seed);
+        Add("--n", s.Particles);
+        Add("--exposure", r.Exposure);
+        args.Add(r.Hud ? "--hud" : "--no-hud");
+        if (s.Mode == "web")
+        {
+            if (s.Preset != null || s.Compute == "cpu" || s.Solver != null || s.Dt != null || s.Theta != null
+                || s.Epsilon != null || s.Workers != null || r.ParticleSize != null || r.Color != null)
+                throw new ArgumentException("Cloud settings do not apply to Cosmic Web. Web uses GPU mesh gravity.");
+            Add("--layout", s.Layout);
+            Add("--mesh", s.GravityMesh);
+            Add("--field", s.InitialField);
+            Add("--contrast", s.InitialContrast);
+            Add("--resolution", s.StepsToOne ?? 2048);
+            Add("--slice-mode", r.View ?? "volume");
+            Add("--radius", r.Radius);
+            Add("--slice", r.Slice);
+            Add("--depth", r.Depth);
+        }
+        else
+        {
+            if (s.Layout != null || s.GravityMesh != null || s.InitialField != null || s.InitialContrast != null
+                || s.StepsToOne != null || r.View != null || r.Radius != null || r.Slice != null || r.Depth != null)
+                throw new ArgumentException("Web settings require --mode web.");
+            Add("--preset", s.Preset);
+            Add("--solver", s.Solver);
+            Add("--theta", s.Theta);
+            Add("--dt", s.Dt);
+            Add("--epsilon", s.Epsilon);
+            Add("--workers", s.Workers);
+            Add("--color", r.Color);
+            Add("--particle-size", r.ParticleSize);
+        }
+        Add("--compute", s.Compute);
+        return Options.Parse(args.ToArray());
+    }
+}

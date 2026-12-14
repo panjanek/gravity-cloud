@@ -67,6 +67,22 @@ sealed class Camera
         Slice = value;
     }
 
+    // Keep the locked plane independent of the animated camera, including
+    // its signed offset after a pan in a saved, tilted view.
+    public void SetPose(Vector3 target, Quaternion rotation, float distance, float referenceDistance)
+    {
+        Pivot = target;
+        Rotation = rotation;
+        Distance = distance;
+        ReferenceDistance = referenceDistance;
+    }
+
+    public void SetPlane(Vector3 normal, float offset)
+    {
+        lockedNormal = normal;
+        planeOrigin = Pivot + offset * normal;
+    }
+
     // Mouse positions are fractions of the viewport, shared by live input and replay.
     public void Apply(CameraAction input, float aspect, Body[] bodies)
     {

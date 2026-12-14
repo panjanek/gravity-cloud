@@ -17,10 +17,10 @@ sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.Def
 
     // Resolution counts steps from a = 1/40 to a = 1, independent of when playback stops.
     public double StepSize => Math.Log(40) / Resolution;
-    public double LogScale(long step) => (step - Resolution) * StepSize;
-    public double Scale(long step) => Math.Exp(LogScale(step));
-    public double Redshift(long step) => Math.Exp(-LogScale(step)) - 1;
-    public string ScaleLabel(long step)
+    public double LogScale(double step) => (step - Resolution) * StepSize;
+    public double Scale(double step) => Math.Exp(LogScale(step));
+    public double Redshift(double step) => Math.Exp(-LogScale(step)) - 1;
+    public string ScaleLabel(double step)
     {
         double log10 = LogScale(step) / Math.Log(10);
         if (log10 < 3) return Scale(step).ToString("0.000");

@@ -180,7 +180,15 @@ void advance(uint i:SV_DispatchThreadID){
 [numthreads(128,1,1)]
 void project(uint i : SV_DispatchThreadID) {
     if (i >= count) return;
+#ifdef OFFLINE
+    // At step k the stored staggered velocity is the one used for the last
+    // drift. Undo a fraction of that drift before enumerating periodic images.
+    float3 xk = particles[i].xyz;
+    if (dt != 0) xk -= dt * particles[count+i].xyz;
+    float3 pos = xk / M - center.xyz;
+#else
     float3 pos = particles[i].xyz / M - center.xyz;
+#endif
     int3 lo = (int3)ceil(-extent.xyz - pos);
     int3 hi = (int3)floor(extent.xyz - pos);
     for (int z = lo.z; z <= hi.z; z++)
@@ -215,38 +223,57 @@ void project(uint i : SV_DispatchThreadID) {
 #else
 RWTexture2D<float4> screen : register(u0, space1);
 StructuredBuffer<uint> histogram : register(t0, space0);
-// Two separable tents share one tile and its seven-pixel halo. The broader
-// estimate sets a local bandwidth independent of the exposure control.
-groupshared float tile[30][30];
-groupshared float2 horizontal[30][16];
-float2 kernelWeight(int k) { return max(0, float2(8,4) - abs(k-7)); }
+// The offline variant keeps the angular smoothing width and sample-count
+// threshold close to the 800p reference. The live path retains its small tile.
+#ifdef OFFLINE
+#define HALO 23
+#else
+#define HALO 7
+#endif
+#define TILE (16+2*HALO)
+groupshared float tile[TILE][TILE];
+groupshared float2 horizontal[TILE][16];
 [numthreads(16,16,1)]
 void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
-    for (uint j = t.y; j < 30; j += 16) {
-        for (uint i = t.x; i < 30; i += 16) {
-            int2 p = clamp(int2(group * 16) + int2(i,j) - 7, 0, int2(width,height)-1);
+#ifdef OFFLINE
+    int radius = clamp(int(round(height / 100.0)), 2, HALO+1);
+    float2 radii = float2(radius, max(1, (radius+1)/2));
+#else
+    const int radius = 8;
+    const float2 radii = float2(8,4);
+#endif
+    int halo = radius - 1;
+    for (uint j = t.y; j < 16 + 2*halo; j += 16) {
+        for (uint i = t.x; i < 16 + 2*halo; i += 16) {
+            int2 p = clamp(int2(group * 16) + int2(i,j) - halo, 0, int2(width,height)-1);
             tile[j][i] = histogram[p.x + width*p.y];
         }
     }
     GroupMemoryBarrierWithGroupSync();
-    for (uint row = t.y; row < 30; row += 16) {
+    for (uint row = t.y; row < 16 + 2*halo; row += 16) {
         float2 sum = 0;
-        [unroll] for (int x = 0; x < 15; x++)
-            sum += tile[row][t.x + x] * kernelWeight(x);
+#ifndef OFFLINE
+        [unroll]
+#endif
+        for (int x = 0; x <= 2*halo; x++)
+            sum += tile[row][t.x + x] * max(0, radii - abs(x-halo));
         horizontal[row][t.x] = sum;
     }
     GroupMemoryBarrierWithGroupSync();
     uint2 xy = group * 16 + t;
     if (xy.x >= width || xy.y >= height) return;
     float2 total = 0;
-    [unroll] for (int y = 0; y < 15; y++)
-        total += horizontal[t.y + y][t.x] * kernelWeight(y);
+#ifndef OFFLINE
+    [unroll]
+#endif
+    for (int y = 0; y <= 2*halo; y++)
+        total += horizontal[t.y + y][t.x] * max(0, radii - abs(y-halo));
     // Restore the display's reference units before selecting the filter width.
-    float2 density = total * (1024.0 / massUnits()) / float2(4096,256);
+    float2 density = total * (1024.0 / massUnits()) / (radii*radii*radii*radii);
     // Keep fine detail only in overdense regions with enough samples to
     // resolve it. Thin slices and deep zoom otherwise amplify single particles.
     float detail = smoothstep(0.8, 3.0, density.x * densityScale)
-                 * smoothstep(20, 180, density.x);
+                 * smoothstep(20, 180, density.x * (radius*radius/64.0));
     float brightness = log2(1 + exposure * densityScale * lerp(density.x, density.y, detail));
     float3 rgb = float3(0.009,0.017,0.043)
         + float3(0.067,0.162,0.315)*min(brightness,2.1)

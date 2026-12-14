@@ -1,0 +1,182 @@
+#pragma clang diagnostic ignored "-Wunused-variable"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+#include <metal_atomic>
+
+using namespace metal;
+
+struct type_RWStructuredBuffer_v4float
+{
+    float4 _m0[1];
+};
+
+struct type_RWStructuredBuffer_uint
+{
+    uint _m0[1];
+};
+
+struct type_Uniforms
+{
+    uint count;
+    uint axis;
+    float dt;
+    float decay;
+    float4 center;
+    float4 right;
+    float4 down;
+    float4 normal;
+    float4 extent;
+    uint width;
+    uint height;
+    float densityScale;
+    float exposure;
+};
+
+kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWStructuredBuffer_v4float& particles [[buffer(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    do
+    {
+        if (gl_GlobalInvocationID.x >= Uniforms.count)
+        {
+            break;
+        }
+        float3 _89;
+        if (Uniforms.dt != 0.0)
+        {
+            _89 = particles._m0[gl_GlobalInvocationID.x].xyz - (particles._m0[Uniforms.count + gl_GlobalInvocationID.x].xyz * Uniforms.dt);
+        }
+        else
+        {
+            _89 = particles._m0[gl_GlobalInvocationID.x].xyz;
+        }
+        float3 _94 = (_89 * float3(0.0078125)) - Uniforms.center.xyz;
+        int3 _101 = int3(ceil((-Uniforms.extent.xyz) - _94));
+        int3 _104 = int3(floor(Uniforms.extent.xyz - _94));
+        int _105 = _101.z;
+        for (int _107 = _105; _107 <= _104.z; _107++)
+        {
+            int _114 = _101.y;
+            for (int _116 = _114; _116 <= _104.y; _116++)
+            {
+                int _123 = _101.x;
+                for (int _125 = _123; _125 <= _104.x; _125++)
+                {
+                    float3 _136 = _94 + float3(float(_125), float(_116), float(_107));
+                    float _149;
+                    if (Uniforms.extent.w < 0.0)
+                    {
+                        _149 = length(_136);
+                    }
+                    else
+                    {
+                        _149 = abs(dot(_136, Uniforms.normal.xyz));
+                    }
+                    if (_149 >= Uniforms.center.w)
+                    {
+                        continue;
+                    }
+                    float _157 = 1.0 - smoothstep(0.699999988079071044921875 * Uniforms.center.w, Uniforms.center.w, _149);
+                    float _179;
+                    float3 _180;
+                    if (Uniforms.extent.w > 0.0)
+                    {
+                        float _163 = dot(_136, _136) - (_149 * _149);
+                        float _164 = Uniforms.extent.w * Uniforms.extent.w;
+                        float _165 = 1.5625 * _164;
+                        if (_163 >= _165)
+                        {
+                            continue;
+                        }
+                        _179 = _157 * (1.0 - smoothstep(_164, _165, _163));
+                        _180 = _136 + (Uniforms.normal.xyz * Uniforms.normal.w);
+                    }
+                    else
+                    {
+                        _179 = _157;
+                        _180 = _136;
+                    }
+                    float2 _196 = float2(float(Uniforms.width), float(Uniforms.height));
+                    float2 _199 = (float2(dot(_180, Uniforms.right.xyz), dot(_180, Uniforms.down.xyz)) + (_196 * 0.5)) - float2(0.5);
+                    bool _207;
+                    if (!any(_199 <= float2(-1.0)))
+                    {
+                        _207 = any(_199 >= _196);
+                    }
+                    else
+                    {
+                        _207 = true;
+                    }
+                    if (_207)
+                    {
+                        continue;
+                    }
+                    int2 _211 = int2(floor(_199));
+                    float2 _212 = fract(_199);
+                    uint2 _213 = uint2(_211);
+                    uint _214 = _213.x;
+                    bool _220;
+                    if (_214 < Uniforms.width)
+                    {
+                        _220 = _213.y < Uniforms.height;
+                    }
+                    else
+                    {
+                        _220 = false;
+                    }
+                    if (_220)
+                    {
+                        float2 _223 = float2(1.0) - _212;
+                        uint _239 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_214 + (Uniforms.width * _213.y)], uint(rint(((float(uint((Uniforms.count >= 4194304u) ? 512 : 1024)) * _223.x) * _223.y) * _179)), memory_order_relaxed);
+                    }
+                    uint2 _241 = uint2(_211 + int2(1, 0));
+                    uint _242 = _241.x;
+                    bool _248;
+                    if (_242 < Uniforms.width)
+                    {
+                        _248 = _241.y < Uniforms.height;
+                    }
+                    else
+                    {
+                        _248 = false;
+                    }
+                    if (_248)
+                    {
+                        uint _267 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_242 + (Uniforms.width * _241.y)], uint(rint(((float(uint((Uniforms.count >= 4194304u) ? 512 : 1024)) * _212.x) * (float2(1.0) - _212).y) * _179)), memory_order_relaxed);
+                    }
+                    uint2 _269 = uint2(_211 + int2(0, 1));
+                    uint _270 = _269.x;
+                    bool _276;
+                    if (_270 < Uniforms.width)
+                    {
+                        _276 = _269.y < Uniforms.height;
+                    }
+                    else
+                    {
+                        _276 = false;
+                    }
+                    if (_276)
+                    {
+                        uint _295 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_270 + (Uniforms.width * _269.y)], uint(rint(((float(uint((Uniforms.count >= 4194304u) ? 512 : 1024)) * (float2(1.0) - _212).x) * _212.y) * _179)), memory_order_relaxed);
+                    }
+                    uint2 _297 = uint2(_211 + int2(1));
+                    uint _298 = _297.x;
+                    bool _304;
+                    if (_298 < Uniforms.width)
+                    {
+                        _304 = _297.y < Uniforms.height;
+                    }
+                    else
+                    {
+                        _304 = false;
+                    }
+                    if (_304)
+                    {
+                        uint _322 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_298 + (Uniforms.width * _297.y)], uint(rint(((float(uint((Uniforms.count >= 4194304u) ? 512 : 1024)) * _212.x) * _212.y) * _179)), memory_order_relaxed);
+                    }
+                }
+            }
+        }
+        break;
+    } while(false);
+}

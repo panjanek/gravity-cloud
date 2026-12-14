@@ -8,7 +8,7 @@ namespace GravityCloud;
 
 enum Control
 {
-    None, Help, Pause, Step, Fit, Fullscreen, Capture, NewSeed, Preset, Count, CountOption,
+    None, Help, Pause, Step, Fit, Fullscreen, Capture, Export, NewSeed, Preset, Count, CountOption,
     Speed, Dt, Color, Size, Exposure, Compute, Mode, Quality, Theta,
     Restart, Contrast, Progress, Slice, Depth, Layout, Resolution, AtOne, Mesh, SliceMode, Field, Radius
 }

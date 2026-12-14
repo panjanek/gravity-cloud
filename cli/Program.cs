@@ -1,0 +1,180 @@
+using System.Diagnostics;
+using System.Globalization;
+using SDL;
+using static SDL.SDL3;
+
+namespace GravityCloud.Cli;
+
+static class Program
+{
+    static int Main(string[] args)
+    {
+        CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
+        if (args.Length == 0 || args.Contains("--help"))
+        {
+            Console.WriteLine(RenderRequest.Usage);
+            return 0;
+        }
+        using var cancel = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancel.Cancel(); };
+        try
+        {
+            Run(RenderRequest.Parse(args), cancel.Token);
+            return 0;
+        }
+        catch (OperationCanceledException)
+        {
+            Console.Error.WriteLine("Cancelled. Run again with --resume to continue.");
+            return 130;
+        }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine($"Render failed. {e.Message}");
+            return 1;
+        }
+    }
+
+    internal static unsafe void Run(RenderRequest request, CancellationToken cancel)
+    {
+        var clock = Stopwatch.StartNew();
+        var o = request.Options;
+        var t = new Timeline(request);
+        var path = new CameraPath(request, t.Duration);
+        int selected = request.Preview?.Length ?? t.Count;
+        double raw = 4.0 * o.Width * o.Height;
+        string plan = $"{(o.Web == null ? "Isolated cloud" : "Cosmic Web")}  |  " +
+            $"{o.Web?.Count ?? o.Model.N:N0} particles  |  {o.Width}x{o.Height}  |  " +
+            $"{t.Duration:g} s at {request.Config.Timeline.Fps} FPS\n" +
+            $"{selected:N0} of {t.Count:N0} frames  |  steps {t.FirstStep:0.####} to {t.LastStep:0.####}  |  " +
+            $"{raw * selected / (1L<<30):0.00} GiB uncompressed (PNG sizes vary)\nOutput  {o.Output}";
+        if (o.Web != null) plan += $"\nMesh {o.Web.Mesh}³  |  field {o.Web.Field}³  |  " +
+            $"{o.Web.Resolution} steps to a = 1  |  {(5L*o.Web.Mesh*o.Web.Mesh*o.Web.Mesh*4 + o.Web.Count*64L)/(1<<20)} MiB mesh and particle buffers";
+        if (request.DryRun)
+        {
+            Console.WriteLine(plan);
+            Console.WriteLine("Dry run. No GPU initialization or files written.");
+            return;
+        }
+
+        cancel.ThrowIfCancellationRequested();
+        // Keep Ctrl+C with the console host. This offscreen loop has no SDL
+        // event pump to receive a signal translated into SDL_EVENT_QUIT.
+        SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+        Renderer.Check(SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO));
+        try
+        {
+            using var renderer = new Renderer(null, o, offline: true);
+            using var output = new Sequence(request, t, renderer.Backend);
+            try
+            {
+                output.Report(plan + $"\nBackend  {renderer.Backend}");
+                Render(request, renderer, t, path, output, clock, cancel);
+                output.Save(output.Completed == t.Count ? "complete" : "preview");
+            }
+            catch (Exception e)
+            {
+                string status = e is OperationCanceledException ? "cancelled" : "failed";
+                output.Save(status);
+                output.Report($"{status} after {output.Completed} saved frames. {e.Message}");
+                throw;
+            }
+        }
+        finally { SDL_Quit(); }
+    }
+
+    static void Render(RenderRequest request, Renderer renderer, Timeline timeline, CameraPath path,
+        Sequence output, Stopwatch clock, CancellationToken cancel)
+    {
+        var o = request.Options;
+        int total = request.Preview?.Length ?? timeline.Count;
+        IEnumerable<int> indices = request.Preview ?? Enumerable.Range(0, timeline.Count);
+        output.Report("Checking output frames...");
+        // A fresh job can stream its indices, even on a very long timeline.
+        var missing = output.Completed > 0 ? new List<int>() : null;
+        if (missing != null)
+        {
+            foreach (int i in indices)
+            {
+                cancel.ThrowIfCancellationRequested();
+                if (!output.Verified(i)) missing.Add(i);
+            }
+        }
+        int remaining = missing?.Count ?? total;
+        cancel.ThrowIfCancellationRequested();
+        int skipped = total - remaining;
+        if (skipped > 0) output.Report($"Verified {skipped} existing frames.");
+        if (remaining == 0) { output.Report("All selected frames are complete."); return; }
+
+        output.Report("Preparing initial conditions...");
+        using var web = o.Web == null ? null : renderer.CreateWeb(o.Web);
+        var cloud = web == null ? new Simulation(o.Model, o.UseGpu ? renderer.Compute : null) : null;
+        var current = new Snapshot(cloud?.Model.N ?? 0);
+        var previous = new Snapshot(current.Bodies.Length);
+        if (cloud != null) current.Fill(cloud);
+        // Keep the apparent particle size proportional to height when the
+        // live sprite shader reaches its minimum or maximum scale.
+        float scale = o.Height / 850f;
+        float size = o.ParticleSize * scale / Math.Clamp(scale, 0.8f, 2f);
+        double start = clock.Elapsed.TotalSeconds;
+        output.Report($"Ready in {start:F2} s. Rendering...");
+        int written = 0;
+        double last = start, lastUpdate = start, firstWritten = 0;
+        void Advancing(int frame, long currentStep, int target)
+        {
+            double elapsed = clock.Elapsed.TotalSeconds;
+            if (elapsed - lastUpdate < 2) return;
+            output.Report($"Advancing simulation to frame {frame:D6}  |  step {currentStep}/{target}  |  {elapsed:F1} s elapsed");
+            lastUpdate = elapsed;
+        }
+        foreach (int i in missing ?? indices)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var (time, step) = timeline.Sample(i);
+            int next = (int)Math.Ceiling(step);
+            float rewind = (float)(next - step);
+            if (web != null)
+            {
+                while (web.Step < next)
+                {
+                    web.AdvanceTo((int)Math.Min(next, web.Step + 8), cancel);
+                    Advancing(i, web.Step, next);
+                }
+            }
+            else if (cloud!.Stats.Step < next)
+            {
+                while (cloud.Stats.Step < next)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    if (cloud.Stats.Step == next - 1) previous.Fill(cloud);
+                    cloud.Advance();
+                    Advancing(i, cloud.Stats.Step, next);
+                }
+                current.Fill(cloud);
+            }
+            float exposure = path.Apply(time);
+            cancel.ThrowIfCancellationRequested();
+            output.Write(i, file =>
+            {
+                if (web != null) renderer.DrawWeb(web, 0, path.Camera, o.Depth, exposure, file, o.Hud, rewind);
+                else renderer.Draw(current, path.Camera, o.Color, exposure, size, file, previous,
+                    o.Hud ? o.Model : null, 1 - rewind);
+            });
+
+            written++;
+            double now = clock.Elapsed.TotalSeconds;
+            if (written == 1) firstWritten = now;
+            if (written == 1 || written == 2 || now - last >= 1 || written == remaining)
+            {
+                // A long initial seek or replay is a one-time cost.
+                double rate = written == 1 ? 1 / (now - start) : (written - 1) / (now - firstWritten);
+                double eta = (remaining - written) / rate;
+                int done = skipped + written;
+                string speed = written == 1 && written < remaining
+                    ? $"first frame at {now:F2} s" : $"{rate:F2} frames/s  |  ETA {eta:F0} s";
+                output.Report($"{100.0*done/total,6:F1}%  {done}/{total}  |  frame {i:D6}  |  step {step:0.###}  |  {speed}");
+                last = lastUpdate = now;
+            }
+        }
+        output.Report($"Wrote {written} PNGs in {clock.Elapsed.TotalSeconds:F2} s including setup.");
+    }
+}

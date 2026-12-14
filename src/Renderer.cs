@@ -13,6 +13,7 @@ namespace GravityCloud;
 unsafe sealed class Renderer : IDisposable
 {
     readonly SDL_Window* window;
+    readonly bool offline;
     readonly SDL_GPUDevice* gpu;
     readonly SDL_GPUShaderFormat format;
     readonly SDL_GPUGraphicsPipeline* cloud, screen;
@@ -27,7 +28,7 @@ unsafe sealed class Renderer : IDisposable
     public GpuWalk Compute => walk ??= new GpuWalk(Backend);
     // A relaxed particle load is independent of the cosmological perturbations.
     readonly Dictionary<int, Vector3[]> glass = [];
-    public WebMesh CreateWeb(WebSettings settings) => new(gpu, format, settings, glass);
+    public WebMesh CreateWeb(WebSettings settings) => new(gpu, format, settings, glass, offline);
     public void WaitIdle() => Check(SDL_WaitForGPUIdle(gpu));
     public string Backend { get; }
 
@@ -45,9 +46,10 @@ unsafe sealed class Renderer : IDisposable
         return handle;
     }
 
-    public Renderer(SDL_Window* window, Options options)
+    public Renderer(SDL_Window* window, Options options, bool offline = false)
     {
         this.window = window;
+        this.offline = offline;
         var formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL;
         gpu = Need(options.Backend == "auto" ? SDL_CreateGPUDevice(formats, false, (byte*)null)
                                             : SDL_CreateGPUDevice(formats, false, options.Backend));
@@ -163,22 +165,23 @@ unsafe sealed class Renderer : IDisposable
             SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE);
     }
 
-    void Upload(SDL_GPUCommandBuffer* cmd, Snapshot state, Snapshot? previous)
+    void Upload(SDL_GPUCommandBuffer* cmd, Snapshot state, Snapshot? previous, float? fraction)
     {
         nint mapped = SDL_MapGPUTransferBuffer(gpu, upload, true);
         Check(mapped != 0);
         var bodies = state.Bodies;
         var target = new Span<Body>((void*)mapped, bodies.Length);
-        // Only smooth adjacent live steps. Neither the solver nor captures use interpolated values.
-        float blend = 1;
-        if (previous != null && previous.Stats.Step + 1 == state.Stats.Step && state.PublishedAt > previous.PublishedAt)
+        // Offline samples have a prescribed fraction. Only live playback uses wall time.
+        float blend = fraction ?? 1;
+        if (fraction == null && previous != null && previous.Stats.Step + 1 == state.Stats.Step && state.PublishedAt > previous.PublishedAt)
         {
             long elapsed = System.Diagnostics.Stopwatch.GetTimestamp() - state.PublishedAt;
             blend = (float)elapsed / (state.PublishedAt - previous.PublishedAt);
         }
         if (blend >= 1 || previous == null) bodies.CopyTo(target);
         else for (int i = 0; i < bodies.Length; i++)
-            target[i] = new(Vector4.Lerp(previous.Bodies[i].Position, bodies[i].Position, blend), bodies[i].Velocity);
+            target[i] = new(Vector4.Lerp(previous.Bodies[i].Position, bodies[i].Position, blend),
+                fraction == null ? bodies[i].Velocity : Vector4.Lerp(previous.Bodies[i].Velocity, bodies[i].Velocity, blend));
         SDL_UnmapGPUTransferBuffer(gpu, upload);
         var copy = Need(SDL_BeginGPUCopyPass(cmd));
         SDL_GPUTransferBufferLocation src = new() { transfer_buffer = upload };
@@ -217,22 +220,23 @@ unsafe sealed class Renderer : IDisposable
     }
 
     public (uint Width, uint Height) DrawWeb(WebMesh web, int steps, Camera camera, float depth, float exposure,
-                                             string? png = null, bool caption = false)
+                                             string? png = null, bool caption = false, float rewindFraction = 0)
     {
         var cmd = StartFrame(out var swap);
         if (cmd == null) return default;
         web.Advance(cmd, steps);
-        web.Project(cmd, output, width, height, camera, depth, exposure);
-        return Present(cmd, swap, png, caption ? c => Caption.Web(c, (int)width, (int)height, web) : null);
+        web.Project(cmd, output, width, height, camera, depth, exposure, rewindFraction);
+        return Present(cmd, swap, png, caption ? c => Caption.Web(c, (int)width, (int)height, web, rewindFraction) : null);
     }
 
     public (uint Width, uint Height) Draw(Snapshot state, Camera camera, int color, float exposure,
-                                          float particleSize, string? png = null, Snapshot? previous = null, Model? caption = null)
+                                          float particleSize, string? png = null, Snapshot? previous = null, Model? caption = null,
+                                          float? fraction = null)
     {
         ResizeParticles(state.Bodies.Length);
         var cmd = StartFrame(out var swap);
         if (cmd == null) return default;
-        Upload(cmd, state, previous);
+        Upload(cmd, state, previous, fraction);
         var pass = Begin(cmd, hdr);
         SDL_BindGPUGraphicsPipeline(pass, cloud);
         var buffer = particles;
@@ -252,7 +256,7 @@ unsafe sealed class Renderer : IDisposable
         SDL_EndGPURenderPass(pass);
 
         return Present(cmd, swap, png, caption == null ? null :
-            c => Caption.Paint(c, (int)width, (int)height, caption, state.Stats, color));
+            c => Caption.Paint(c, (int)width, (int)height, caption, state.Stats, color, 1 - (fraction ?? 1)));
     }
 
     (uint Width, uint Height) Present(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* swap, string? png, Action<SKCanvas>? caption)
@@ -295,6 +299,16 @@ unsafe sealed class Renderer : IDisposable
                 caption(canvas.Canvas);
             }
             using var labeled = canvas?.Snapshot();
+            if (offline)
+            {
+                // One lossless row predictor avoids searching all five on every
+                // scanline. Stream directly to the sequence's temporary file.
+                using var annotated = labeled?.PeekPixels();
+                using var stream = File.Create(png);
+                var encoding = new SKPngEncoderOptions(SKPngEncoderFilterFlags.Sub, 2);
+                if (!(annotated ?? pixels).Encode(stream, encoding)) throw new IOException("PNG encoding failed");
+                return;
+            }
             using var data = (labeled == null ? pixels.Encode(SKEncodedImageFormat.Png, 100)
                 : labeled.Encode(SKEncodedImageFormat.Png, 100)) ?? throw new IOException("PNG encoding failed");
             using var file = File.Create(png);

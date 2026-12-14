@@ -26,6 +26,16 @@ dotnet publish src -c Release -r win-x64 --self-contained false -p:PublishSingle
 
 SDL selects a GPU backend automatically. Use `--backend vulkan`, `--backend direct3d12` or `--backend metal` to select one explicitly. Windows was tested on an Intel Arc 140T with both D3D12 and Vulkan. Linux and macOS remain untested. The repository includes SPIR-V, DXIL and Metal shader sources. To regenerate them after HLSL changes, run `dotnet run -c Release --project tools/Shaders` on Windows, then rebuild the app. Regenerating the Direct3D wave shader requires `dxc.exe` from the Windows SDK. The tool looks in the installed SDKs and PATH, or you can set `DXC_PATH` to the executable.
 
+## Render a video sequence
+
+The [offline renderer](docs/rendering.md) writes a numbered sequence of lossless PNGs without opening the viewer. Use **Export** or **E** in the viewer to save the current settings and camera, or try the [Cosmic Web](examples/cosmic-web.json) and [rotating cloud](examples/rotating-cloud.json) examples. The first command checks the 4K plan. The second renders five frames. The last renders all 1,800 frames, reusing verified previews.
+
+```sh
+dotnet run -c Release --project cli -- render --config examples/cosmic-web.json --dry-run
+dotnet run -c Release --project cli -- render --config examples/cosmic-web.json --preview-frames 0,450,900,1350,1799
+dotnet run -c Release --project cli -- render --config examples/cosmic-web.json --resume
+```
+
 ## Explore
 
 The main view contains only particles. Move the separate [controls window](docs/controls.png) onto a second monitor or hide it with **H**. It requests 94% opacity on desktops that support transparency. Closing the controls hides them. Closing the main view quits the application.
@@ -49,6 +59,7 @@ Try **3** to give the cloud a gentle spin or **4** to switch to Cosmic Web. Swit
 | C | Cycle speed, radial motion and ice colors in cloud mode |
 | Minus or equals | Adjust exposure |
 | P | Save a clean PNG and simulation metadata in the capture directory |
+| E | Export a render configuration and the current camera to the capture directory |
 | Shift+P | Also save the visible controls as a separate PNG |
 | H | Show or hide the controls |
 | ? or F1 | Show keyboard and mouse shortcuts |

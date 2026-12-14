@@ -117,11 +117,11 @@ partial class ConfigWindow
                 ("Playback speed", "[   /   ]"), ("Warm · Rest · Spin", "1   /   2   /   3"),
                 ("Restart · New seed", "R   /   Shift + R"), ("Cosmic Web · Cloud color", "4   /   C"),
                 ("Exposure", "−   /   +"), ("Capture · Include panel", "P   /   Shift + P"),
-                ("Toggle controls", "H"), ("Show shortcuts", "F1   /   ?")
+                ("Export render config", "E"), ("Toggle controls", "H"), ("Show shortcuts", "F1   /   ?")
             ];
             for (int i = 0; i < items.Length; i++)
             {
-                float y = 154 + i * 33;
+                float y = 154 + i * 31;
                 Text(items[i].Label, 24, y, 15, Muted);
                 Right(items[i].Key, y, Accent, 15);
             }
@@ -153,17 +153,19 @@ partial class ConfigWindow
         Metric("FPS", s.Fps.ToString(), 202);
         Metric("STEPS/S  ·  GOAL", $"{s.StepsPerSecond} / {60*s.Speed:0.#}", 267);
 
-        Button(Control.Pause, 24, 158, 118, 40, primary: true);
-        Icon(s.Paused ? Play : Pause, 46, 178, 18, Dark, 2.6f);
-        Text(s.Paused ? "Resume" : "Pause", 63, 183, 15, Dark, true);
+        Button(Control.Pause, 24, 158, 90, 40, primary: true);
+        Icon(s.Paused ? Play : Pause, 40, 178, 17, Dark, 2.6f);
+        Text(s.Paused ? "Resume" : "Pause", 53, 183, 14, Dark, true);
         (Control Id, string Path)[] tools = [(Control.Step, Step), (Control.Fit, Frame), (Control.Capture, Photo),
             (Control.Fullscreen, s.Fullscreen ? Shrink : Full)];
         for (int i = 0; i < tools.Length; ++i)
         {
-            float x = 152 + i*57;
-            Button(tools[i].Id, x, 158, 49, 40);
-            Icon(tools[i].Path, x + 24.5f, 178, 20, Ink);
+            float x = 120 + i*46;
+            Button(tools[i].Id, x, 158, 40, 40);
+            Icon(tools[i].Path, x + 20, 178, 20, Ink);
         }
+        Button(Control.Export, 304, 158, 68, 40);
+        Text("Export", 338, 183, 14, Accent, true, SKTextAlign.Center);
 
         int count = s.Web?.Count ?? s.Model.N;
         int seed = s.Web?.Seed ?? s.Model.Seed;
@@ -320,6 +322,7 @@ partial class ConfigWindow
             Control.Fit => "Reset view  ·  Home",
             Control.Fullscreen => "Toggle fullscreen  ·  F",
             Control.Capture => "Save image and data  ·  P",
+            Control.Export => "Save render settings and camera as JSON  ·  E",
             Control.NewSeed => "Restart with a new seed  ·  Shift + R",
             Control.Preset => "Restart with this preset and the current seed.",
             Control.Dt => "Smaller steps improve integration accuracy.",

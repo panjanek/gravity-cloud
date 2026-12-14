@@ -249,6 +249,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             case Key.SDLK_QUESTION:
             case Key.SDLK_F1: panel.ToggleHelp(); break;
             case Key.SDLK_H: panel.Show(!panel.Visible); break;
+            case Key.SDLK_E: Change(Control.Export); break;
             case Key.SDLK_P:
                 savePanel = (key.mod & SDL_Keymod.SDL_KMOD_SHIFT) != 0;
                 Change(Control.Capture);
@@ -297,10 +298,37 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 return;
             case Control.Fullscreen: ToggleFullscreen(); return;
             case Control.Capture: save = true; return;
+            case Control.Export: ExportRender(); return;
             case Control.Exposure: exposure = (float)value; return;
         }
         if (web != null) ChangeWeb(web, control, value);
         else ChangeCloud(playback!, control, value);
+    }
+
+    void ExportRender()
+    {
+        int w, h;
+        SDL_GetWindowSizeInPixels(window, &w, &h);
+        string name = $"render-{DateTime.Now:yyyyMMdd-HHmmss-fff}";
+        try
+        {
+            var job = new RenderConfig
+            {
+                Simulation = SceneConfig.From(model, web?.Settings, playback?.Tree?.Accelerator != null),
+                Timeline = new(EndStep: CurrentStep is > 0 and <= int.MaxValue ? (int)CurrentStep : null),
+                Render = ImageConfig.From(w, h, exposure, false, camera, depth, color, particleSize),
+                Camera = CameraConfig.From(camera),
+                Output = new(Path.GetFullPath(Path.Combine(options.Output, name)))
+            };
+            Directory.CreateDirectory(options.Output);
+            File.WriteAllText(Path.Combine(options.Output, name + ".json"), job.Serialize());
+            Notify($"Saved {name}.json");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine(e.Message);
+            Notify("Cannot write render config. Check the output path.");
+        }
     }
 
     void ChangeCloud(Playback cloud, Control control, double value)
