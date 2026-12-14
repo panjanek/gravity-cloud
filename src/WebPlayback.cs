@@ -89,7 +89,7 @@ sealed class WebProfile
             mode = "web",
             options.Web,
             mesh = options.Web!.Mesh,
-            options.View, options.Radius, options.Depth, options.Slice, options.Exposure,
+            options.View, options.Radius, options.Shell, options.Depth, options.Slice, options.Exposure,
             renderer.Backend,
             size.Width,
             size.Height,

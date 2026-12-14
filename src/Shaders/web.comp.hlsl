@@ -22,6 +22,7 @@ cbuffer Uniforms : register(b0, space2) {
     float4 extent; // half bounds, w < 0 for sphere, 0 for follow, > 0 for fixed disk
     uint width, height;
     float densityScale, exposure;
+    float4 shell; // radius, 2 / thickness, filament emphasis, peak weight (zero outside Shell)
 #else
     float4 meshOffset; // xyz in cells, w = +1 for gravity or -1 for glass
 #endif
@@ -29,6 +30,11 @@ cbuffer Uniforms : register(b0, space2) {
 // At eight million particles 1024 units per body would overflow even the
 // total-mass normalization. Keep a fully collapsed cell within uint range.
 uint massUnits() { return count >= 4194304 ? 512 : 1024; }
+#if defined(project) || defined(shade)
+// Keep one particle's contribution within the existing fixed-point budget
+// even at the peak of a thin shell. Restore the units before filtering.
+float histogramDivisor() { return max(1.0, 1.9*(shell.w+0.13)); }
+#endif
 #if !defined(project) && !defined(shade)
 #define S (M*M*M)
 uint cell(uint3 p) {
@@ -56,6 +62,21 @@ void deposit(uint i : SV_DispatchThreadID) {
         uint mass=uint(round(massUnits()*weight(b,t)));
         InterlockedAdd(field[2*cell(base+b)],mass);
     }
+}
+// Sample the deposited 3D mass before the FFT overwrites it. Only the
+// position's spare component changes. A paused camera can reuse this value.
+[numthreads(128,1,1)]
+void sampleDensity(uint i : SV_DispatchThreadID) {
+    if(i>=count) return;
+    float3 x=particles[i].xyz;
+    uint3 base=(uint3)floor(x);
+    float3 t=frac(x);
+    float mass=0;
+    [unroll] for(uint j=0;j<8;j++){
+        uint3 b=corner(j);
+        mass+=weight(b,t)*field[2*cell(base+b)];
+    }
+    particles[i].w=mass*(float(S)/(float(count)*massUnits()));
 }
 groupshared float2 sharedData[M];
 // Each X transform packs two real rows into one complex row. Each real
@@ -170,7 +191,7 @@ void advance(uint i:SV_DispatchThreadID){
     x-=floor(x/M)*M;
     // A sub-ulp negative crossing can round to exactly M on wrap.
     x-=step(M,x)*M;
-    particles[i]=float4(x,1);
+    particles[i]=float4(x,particles[i].w);
     particles[count+i]=float4(v,0);
 }
 
@@ -180,6 +201,13 @@ void advance(uint i:SV_DispatchThreadID){
 [numthreads(128,1,1)]
 void project(uint i : SV_DispatchThreadID) {
     if (i >= count) return;
+    float glow = 1;
+    if (shell.w > 0) {
+        float rho = particles[i].w;
+        // Favor moderately overdense material and retain some light from knots.
+        float filament = 1.9*smoothstep(0.85,5.0,rho)*(0.18+0.82/(1+rho/24));
+        glow = lerp(1,filament,shell.z)/histogramDivisor();
+    }
 #ifdef OFFLINE
     // At step k the stored staggered velocity is the one used for the last
     // drift. Undo a fraction of that drift before enumerating periodic images.
@@ -198,6 +226,13 @@ void project(uint i : SV_DispatchThreadID) {
         float depth = extent.w < 0 ? length(delta) : abs(dot(delta, normal.xyz));
         if (depth >= center.w) continue;
         float weightZ = 1 - smoothstep(0.7 * center.w, center.w, depth);
+        if (shell.w > 0) {
+            float d = (depth-shell.x)*shell.y;
+            float band = exp2(-d*d)*(1-smoothstep(shell.x+0.7*(center.w-shell.x),center.w,depth));
+            // Reduce limb brightening where the ray grazes the shell.
+            float facing = abs(dot(delta,normal.xyz))/max(0.001,depth);
+            weightZ = glow*(0.13*weightZ + shell.w*band*lerp(0.25,1,facing));
+        }
         if (extent.w > 0) {
             float radius2 = dot(delta, delta) - depth * depth;
             float inner2 = extent.w * extent.w;
@@ -215,7 +250,10 @@ void project(uint i : SV_DispatchThreadID) {
             uint2 p = (uint2)(base + c);
             if (p.x < width && p.y < height) {
                 float2 w = lerp(1-f, f, c);
-                InterlockedAdd(field[p.x + width*p.y], uint(round(massUnits()*w.x*w.y*weightZ)));
+                // Reassociation before the integer conversion can shift a bin
+                // by one between the first draw and a later replay on D3D12.
+                precise float contribution = massUnits()*w.x*w.y*weightZ;
+                InterlockedAdd(field[p.x + width*p.y], uint(round(contribution)));
             }
         }
     }
@@ -270,11 +308,14 @@ void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
         total += horizontal[t.y + y][t.x] * max(0, radii - abs(y-halo));
     // Restore the display's reference units before selecting the filter width.
     float2 density = total * (1024.0 / massUnits()) / (radii*radii*radii*radii);
+    if (shell.w > 0) density *= histogramDivisor();
     // Keep fine detail only in overdense regions with enough samples to
     // resolve it. Thin slices and deep zoom otherwise amplify single particles.
     float detail = smoothstep(0.8, 3.0, density.x * densityScale)
                  * smoothstep(20, 180, density.x * (radius*radius/64.0));
     float brightness = log2(1 + exposure * densityScale * lerp(density.x, density.y, detail));
+    if (shell.w > 0)
+        brightness = log2(1 + exposure * pow(densityScale * lerp(density.x, density.y, detail), 1.24));
     float3 rgb = float3(0.009,0.017,0.043)
         + float3(0.067,0.162,0.315)*min(brightness,2.1)
         + float3(0.207,0.25,0.14)*saturate((brightness-1.6)/1.3)

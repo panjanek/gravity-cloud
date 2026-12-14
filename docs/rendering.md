@@ -56,7 +56,8 @@ Options on the command line override JSON regardless of order. All relative path
 | Cloud | `--preset`, `--compute`, `--solver`, `--theta`, `--epsilon`, `--dt`, `--workers` | same names in `simulation` |
 | Video | `--duration`, `--fps` | `timeline.duration`, `fps` |
 | Image | `--size 1920x1080`, `--exposure`, `--hud`, `--no-hud` | `render.width`, `height`, `exposure`, `hud` |
-| Web view | `--view volume\|fixed\|follow`, `--radius`, `--slice`, `--depth` | `render.view`, `radius`, `slice`, `depth` |
+| Web view | `--view volume\|fixed\|follow\|shell`, `--radius`, `--slice`, `--depth` | `render.view`, `radius`, `slice`, `depth` |
+| Shell | `--shell-radius`, `--shell-thickness`, `--filament-emphasis` | `render.shellRadius`, `shellThickness`, `filamentEmphasis` |
 | Cloud appearance | `--color`, `--particle-size` | `render.color`, `particleSize` |
 | Camera | `--camera`, `--interpolation` | `camera.preset`, `interpolation`, optional `keyframes` |
 | Destination | `--out`, `--resume` | `output.directory`, `resume` |
@@ -75,7 +76,7 @@ The cloud interpolates the positions and velocities in consecutive snapshots. Co
 
 ### Camera
 
-The default Cosmic Web view is a fixed slice at 50% center, 14% thickness and 1.15× exposure. Keep camera turns small for this view. For a 90° orbit, use `--view volume` to keep the same region in view or `--view follow` to rotate the slice with the camera.
+The default Cosmic Web view is a fixed slice at 50% center, 14% thickness and 1.15× exposure. Keep camera turns small for this view. For a 90° orbit, use `--view shell` to highlight a spherical layer, `--view volume` for the whole region or `--view follow` to rotate the slice with the camera.
 
 Choose `static` (default), `orbit` (90° yaw), `zoom` (2×) or `fly-through` (move along the initial viewing direction). A CLI preset replaces the JSON keyframes. For a custom path, supply a JSON array under `camera.keyframes`.
 
@@ -95,6 +96,31 @@ Choose `static` (default), `orbit` (90° yaw), `zoom` (2×) or `fly-through` (mo
 Times are increasing seconds from the start of the video. A duration override rescales the keyframe times. Before the first keyframe and after the last, the camera holds its pose. The angles `yaw`, `pitch` and `roll` are degrees relative to the starting orientation. Use intermediate keyframes for arcs over 180°. Each key can set an absolute `target` of `[x,y,z]`, a positive zoom multiplier, `exposure` and a volume `radius`. Omitted values use the starting pose and render settings. Web targets are in box widths and may cross periodic boundaries.
 
 Orientations use quaternion interpolation. Zoom is logarithmic. The default `smooth` eases into and out of each keyframe. Choose `linear` to move at a constant rate within each segment. Exported cameras include the starting quaternion in XYZW order, pivot, distance and reference distance.
+
+### Shell
+
+The [Shell example](../examples/shell-orbit.json) freezes expansion at a = 1 and rotates 90° in 12 seconds. Render five previews, then fill in the remaining frames with the second command.
+
+```powershell
+& $cli render --config examples/shell-orbit.json --preview-frames 0,90,180,270,359
+& $cli render --config examples/shell-orbit.json --resume
+```
+
+For a growing web with a different layer, try this command.
+
+```powershell
+& $cli render --mode web --view shell --shell-radius 0.8 --shell-thickness 0.1 --filament-emphasis 0.75 --size 1280x720 --fps 30 --duration 10 --camera orbit --out renders/growing-shell
+```
+
+| JSON field under `render` | Range | Default | Meaning |
+|---|---:|---:|---|
+| `shellRadius` | 0.1–1.25 | 0.836 | Distance from the camera pivot to the peak of the layer in box widths. The separate `radius` field controls Volume. |
+| `shellThickness` | 0.02–0.30 | 0.08332 | Full width at half maximum in box widths. The edges fade smoothly. |
+| `filamentEmphasis` | 0–1 | 1 | Amount of 3D density weighting. Zero keeps the shell geometry with equal particle weights at a given location. |
+
+Each camera keyframe can override these three fields in Shell view. They interpolate like exposure, with omitted values taken from `render`. Keep the pivot and radius constant to track the same layer through an orbit.
+
+Shell samples the gravity grid before the last integration step of a frame, so the brightness estimate can lag particle positions by up to one step. At step zero or when switching to Shell while paused, it samples the current positions directly. Weighting fades in during early expansion to keep the nearly uniform initial state visible. The projection leaves the gravitational forces and particle trajectories unchanged.
 
 ## Output and recovery
 

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "simulation": {
+    "mode": "web",
+    "seed": 42,
+    "particles": 8000000,
+    "gravityMesh": 128,
+    "initialField": 64,
+    "initialContrast": 0.060,
+    "stepsToOne": 512
+  },
+  "timeline": {
+    "duration": 12,
+    "fps": 30,
+    "startScale": 1,
+    "endScale": 1
+  },
+  "render": {
+    "width": 1920,
+    "height": 1080,
+    "view": "shell",
+    "shellRadius": 0.836,
+    "shellThickness": 0.08332,
+    "filamentEmphasis": 1,
+    "exposure": 1.15
+  },
+  "camera": { "preset": "orbit", "interpolation": "linear" },
+  "output": { "directory": "renders/shell-orbit", "resume": true }
+}

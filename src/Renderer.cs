@@ -224,7 +224,7 @@ unsafe sealed class Renderer : IDisposable
     {
         var cmd = StartFrame(out var swap);
         if (cmd == null) return default;
-        web.Advance(cmd, steps);
+        web.Advance(cmd, steps, camera.View == WebView.Shell && camera.Shell.Emphasis > 0);
         web.Project(cmd, output, width, height, camera, depth, exposure, rewindFraction);
         return Present(cmd, swap, png, caption ? c => Caption.Web(c, (int)width, (int)height, web, rewindFraction) : null);
     }

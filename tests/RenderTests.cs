@@ -95,9 +95,11 @@ public sealed class RenderTests
     [TestCase((int)WebView.Fixed)]
     [TestCase((int)WebView.Volume)]
     [TestCase((int)WebView.Follow)]
+    [TestCase((int)WebView.Shell)]
     public void ExportRecoversCameraIncludingPannedFixedPlane(int view)
     {
         var c = Camera.Web(0.65f, (WebView)view, 0.9f);
+        c.Shell = new(0.61f, 0.12f, 0.37f);
         c.Apply(new(0,"orbit",Dx:0.21f,Dy:0.08f),1.6f,[]);
         c.Apply(new(0,"pan",Dx:0.1f),1.6f,[]);
         c.Apply(new(0,"dolly",Amount:2),1.6f,[]);
@@ -114,14 +116,51 @@ public sealed class RenderTests
         Assert.That(path.Apply(15), Is.EqualTo(1.3f));
         Assert.That(path.Camera.Pivot, Is.EqualTo(c.Pivot));
         Assert.That(path.Camera.Distance, Is.EqualTo(c.Distance));
-        Assert.That(path.Camera.Radius, Is.EqualTo(c.Radius));
+        if (c.View == WebView.Shell) Assert.That(path.Camera.Shell, Is.EqualTo(c.Shell));
+        else Assert.That(path.Camera.Radius, Is.EqualTo(c.Radius));
         Assert.That(Vector3.Distance(path.Camera.Forward, c.Forward), Is.LessThan(1e-6));
         Assert.That(path.Camera.PlaneOffset, Is.EqualTo(c.PlaneOffset).Within(1e-6));
         Assert.That(path.Camera.View, Is.EqualTo(c.View));
-        if (c.View != WebView.Volume)
+        if (c.View is WebView.Fixed or WebView.Follow)
             Assert.That(Vector3.Distance(path.Camera.SliceNormal, c.SliceNormal), Is.LessThan(1e-6));
     }
 
+    [Test]
+    public void ShellControlsRoundTripAndAnimateIndependently()
+    {
+        var defaults = Job("--mode", "web", "--view", "shell");
+        Assert.That(defaults.Options.Shell, Is.EqualTo(ShellSettings.Default));
+        var args = new[] { "--mode", "web", "--shell-radius", "0.72", "--shell-thickness", "0.1",
+            "--filament-emphasis", "0.4" };
+        var viewer = Options.Parse(args);
+        var job = Job(args);
+        Assert.That(viewer.View, Is.EqualTo(WebView.Shell));
+        Assert.That(job.Options.WebCamera().Shell, Is.EqualTo(viewer.WebCamera().Shell));
+        Assert.That(job.Config.Render.ShellRadius, Is.EqualTo(0.72f));
+        Assert.That(job.Config.Render.ShellThickness, Is.EqualTo(0.1f));
+        Assert.That(job.Config.Render.FilamentEmphasis, Is.EqualTo(0.4f));
+        File.WriteAllText(JobPath, (job.Config with
+        {
+            Camera = new(Keyframes: [new(0), new(30, Yaw: 90, ShellRadius: 1, ShellThickness: 0.2f, FilamentEmphasis: 0)])
+        }).Serialize());
+        var path = new CameraPath(Job("--config", JobPath, "--shell-radius", "0.6"), 30);
+        path.Apply(15);
+        Assert.That(path.Camera.Shell, Is.EqualTo(new ShellSettings(0.8f, 0.15f, 0.2f)));
+        path.Apply(30);
+        Assert.That(path.Camera.Shell, Is.EqualTo(new ShellSettings(1, 0.2f, 0)));
+        File.WriteAllText(JobPath, defaults.Config.Serialize());
+        Assert.That(Job("--config", JobPath, "--view", "fixed").Options.View, Is.EqualTo(WebView.Fixed));
+    }
+
+    [TestCase("--mode web --view shell --shell-radius NaN")]
+    [TestCase("--mode web --shell-radius 1.26")]
+    [TestCase("--mode web --shell-thickness 0")]
+    [TestCase("--mode web --shell-thickness 0.31")]
+    [TestCase("--mode web --filament-emphasis -1")]
+    [TestCase("--mode web --filament-emphasis 1.01")]
+    [TestCase("--mode web --view follow --shell-radius 0.8")]
+    [TestCase("--mode web --view shell --radius 0.8")]
+    [TestCase("--shell-radius 0.8")]
     [TestCase("--mode web --start-time 1")]
     [TestCase("--mode web --start-scale 0.01")]
     [TestCase("--mode web --compute cpu")]
@@ -145,6 +184,10 @@ public sealed class RenderTests
         Assert.Throws<JsonException>(() => Job("--config", JobPath));
         File.WriteAllText(JobPath, """{"camera":{"keyframes":[{"time":2},{"time":1}]}}""");
         Assert.Throws<ArgumentException>(() => new CameraPath(Job("--config", JobPath), 3));
+        File.WriteAllText(JobPath, """{"camera":{"keyframes":[{"time":0,"shellThickness":0.2}]}}""");
+        Assert.Throws<ArgumentException>(() => new CameraPath(Job("--config", JobPath), 3));
+        File.WriteAllText(JobPath, """{"camera":{"keyframes":[{"time":0,"shellRadius":0}]}}""");
+        Assert.Throws<ArgumentException>(() => new CameraPath(Job("--config", JobPath, "--mode", "web", "--view", "shell"), 3));
     }
 
     [Test]
@@ -175,13 +218,14 @@ public sealed class RenderTests
         Assert.That(run.Verified(1), Is.False);
     }
 
-    [TestCase("cloud")]
-    [TestCase("web")]
+    [TestCase("cloud", null)]
+    [TestCase("web", "fixed")]
+    [TestCase("web", "shell")]
     [NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
-    public void GpuRenderReplayReproducesFractionalSamples(string mode)
+    public void GpuRenderReplayReproducesFractionalSamples(string mode, string? view)
     {
-        string[] scene = mode == "web"
-            ? ["--n","262144","--mesh","128","--field","64","--layout","lattice","--steps-to-one","256"]
+        string[] scene = view != null
+            ? ["--n","262144","--mesh","128","--field","64","--layout","lattice","--steps-to-one","256","--view",view]
             : ["--n","1024","--dt","0.01"];
         string[] args = ["--mode",mode, ..scene, "--size","345x233", "--duration","1","--fps","7",
             "--end-step","3","--backend",Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto"];

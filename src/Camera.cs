@@ -4,7 +4,21 @@ using System.Text.Json.Serialization;
 namespace GravityCloud;
 
 [JsonConverter(typeof(JsonStringEnumConverter<WebView>))]
-enum WebView { Volume, Fixed, Follow }
+enum WebView { Volume, Fixed, Follow, Shell }
+
+// Radius and full width at half maximum are in periodic box widths.
+readonly record struct ShellSettings(float Radius, float Thickness, float Emphasis)
+{
+    public static readonly ShellSettings Default = new(0.836f, 0.08332f, 1);
+    public const float MinRadius = 0.1f, MaxRadius = 1.25f, MinThickness = 0.02f, MaxThickness = 0.30f;
+
+    public void Validate()
+    {
+        if (!(Radius is >= MinRadius and <= MaxRadius && Thickness is >= MinThickness and <= MaxThickness
+            && Emphasis is >= 0 and <= 1))
+            throw new ArgumentException("Shell radius must be 0.1–1.25, thickness 0.02–0.30 and filament emphasis 0–1.");
+    }
+}
 
 record CameraAction(int Step, string Action, float X = 0.5f, float Y = 0.5f, float Dx = 0, float Dy = 0, float Amount = 0);
 
@@ -27,6 +41,7 @@ sealed class Camera
     public const float DefaultDepth = 0.14f, DefaultWebExposure = 1.15f;
     public WebView View { get; private set; }
     public float Radius { get; set; } = DefaultRadius;
+    public ShellSettings Shell { get; set; } = ShellSettings.Default;
     Vector3 lockedNormal, planeOrigin;
     public Vector3 SliceNormal => View == WebView.Follow ? Forward : lockedNormal;
     public float PlaneOffset => View == WebView.Fixed ? Vector3.Dot(planeOrigin - Pivot, lockedNormal) : 0;

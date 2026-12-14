@@ -13,14 +13,15 @@ unsafe sealed class WebMesh : IDisposable
     uint Cells => M * M * M;
     const uint GroupsPerRow = 32768;
     const int GlassSteps = 40, BatchSize = 8;
-    enum Kernel { ClearGrid, Deposit, ForwardFFT, InverseFFT, Gradient, Advance, Project, Shade }
-    readonly SDL_GPUComputePipeline*[] pipelines = new SDL_GPUComputePipeline*[8];
+    enum Kernel { ClearGrid, Deposit, SampleDensity, ForwardFFT, InverseFFT, Gradient, Advance, Project, Shade }
+    readonly SDL_GPUComputePipeline*[] pipelines = new SDL_GPUComputePipeline*[Enum.GetValues<Kernel>().Length];
     readonly SDL_GPUDevice* gpu;
     readonly bool offline;
     readonly SDL_GPUBuffer* particles;
     readonly SDL_GPUTransferBuffer* initial;
     SDL_GPUBuffer* field;
     uint capacity;
+    bool densityReady;
     public WebSettings Settings { get; }
     public long Step { get; private set; }
     uint Count => (uint)Settings.Count;
@@ -34,6 +35,7 @@ unsafe sealed class WebMesh : IDisposable
         public Vector4 Center, Right, Down, Normal, Extent;
         public uint Width, Height;
         public float DensityScale, Exposure;
+        public Vector4 Shell;
     }
 
     public WebMesh(SDL_GPUDevice* device, SDL_GPUShaderFormat format, WebSettings settings,
@@ -115,7 +117,7 @@ unsafe sealed class WebMesh : IDisposable
     static uint BufferCount(Kernel k) => k switch
     {
         Kernel.Shade => 0,
-        Kernel.Deposit or Kernel.Advance or Kernel.Project => 2,
+        Kernel.Deposit or Kernel.SampleDensity or Kernel.Advance or Kernel.Project => 2,
         _ => 1
     };
 
@@ -159,6 +161,7 @@ unsafe sealed class WebMesh : IDisposable
         SDL_EndGPUCopyPass(copy);
         Check(SDL_SubmitGPUCommandBuffer(cmd));
         Step = 0;
+        densityReady = false;
     }
 
     void Dispatch(SDL_GPUCommandBuffer* cmd, Kernel k, uint groups, Parameters parameters = default)
@@ -182,15 +185,17 @@ unsafe sealed class WebMesh : IDisposable
         SDL_EndGPUComputePass(pass);
     }
 
-    public void Advance(SDL_GPUCommandBuffer* cmd, int steps)
+    public void Advance(SDL_GPUCommandBuffer* cmd, int steps, bool cacheDensity)
     {
         if (steps < 0) throw new ArgumentOutOfRangeException(nameof(steps));
         float dt = (float)Settings.StepSize;
-        Solve(cmd, steps, dt, MathF.Exp(-0.5f * dt));
+        if (steps == 0) return;
+        Solve(cmd, steps, dt, MathF.Exp(-0.5f * dt), cacheDensity: cacheDensity);
+        densityReady = cacheDensity;
         Step += steps;
     }
 
-    void Solve(SDL_GPUCommandBuffer* cmd, int steps, float dt, float decay, int glassStart = -1)
+    void Solve(SDL_GPUCommandBuffer* cmd, int steps, float dt, float decay, int glassStart = -1, bool cacheDensity = false)
     {
         Parameters p = new() { Count = Count, Dt = dt, Decay = decay };
         for (int i = 0; i < steps; i++)
@@ -205,6 +210,10 @@ unsafe sealed class WebMesh : IDisposable
             // then centered force differences and a staggered kick/drift in log(a).
             Dispatch(cmd, Kernel.ClearGrid, 2 * Cells / 256);
             Dispatch(cmd, Kernel.Deposit, (Count + 127) / 128, p);
+            // Only Shell needs local density. Sample on the last solve before
+            // drawing, so the estimate lags the interpolated position by at most one step.
+            if (cacheDensity && i == steps - 1)
+                Dispatch(cmd, Kernel.SampleDensity, (Count + 127) / 128, p);
             // X packs two real rows per FFT. Y and Z only transform the
             // non-redundant half of the X spectrum, including its Nyquist bin.
             uint Rows(uint axis) => axis == 0 ? M * M / 2 : (M / 2 + 1) * M;
@@ -276,14 +285,14 @@ unsafe sealed class WebMesh : IDisposable
         finally { SDL_ReleaseGPUFence(gpu, fence); }
     }
 
-    public void AdvanceTo(int target, CancellationToken cancel = default)
+    public void AdvanceTo(int target, CancellationToken cancel = default, bool cacheDensity = false)
     {
         if (target < Step) throw new ArgumentOutOfRangeException(nameof(target));
         while (Step < target)
         {
             cancel.ThrowIfCancellationRequested();
             var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
-            Advance(cmd, (int)Math.Min(target - Step, BatchSize));
+            Advance(cmd, (int)Math.Min(target - Step, BatchSize), cacheDensity && target - Step <= BatchSize);
             SubmitAndWait(cmd);
         }
     }
@@ -300,12 +309,37 @@ unsafe sealed class WebMesh : IDisposable
         float offset = camera.PlaneOffset;
         Vector2 halfView = new Vector2(width + 2, height + 2) / (2 * pixels);
         float radius = 0, halfDepth = depth / 2;
+        Vector4 shell = default;
         Vector3 extent = Vector3.Abs(camera.Right) * halfView.X + Vector3.Abs(camera.Up) * halfView.Y;
-        if (camera.View == WebView.Volume)
+        bool sphere = camera.View is WebView.Volume or WebView.Shell;
+        if (sphere)
         {
             // Every direction has the same support, independent of orbit. Clip the
             // work to the visible prism, keeping the sphere centered on the pivot.
             halfDepth = camera.Radius;
+            if (camera.View == WebView.Shell)
+            {
+                var layer = camera.Shell;
+                // Allow the Gaussian to fade outside the bright layer. Scale
+                // its peak inversely with thickness to stabilize total light.
+                halfDepth = layer.Radius + 1.37f * layer.Thickness;
+                normal = camera.Forward;
+                // Fade in density weighting while the initially uniform web
+                // develops. Linear growth is proportional to a / a_initial.
+                double growth = Settings.Scale(Step - rewindFraction) / Settings.Scale(0);
+                float t = (float)Math.Min(1, Settings.Contrast * growth / 0.75);
+                float emphasis = layer.Emphasis * t * t * (3 - 2*t);
+                shell = new(layer.Radius, 2 / layer.Thickness, emphasis, 0.456f * halfDepth / layer.Thickness);
+                if (!densityReady && layer.Emphasis > 0)
+                {
+                    // Step zero, rewind or a paused switch from another view.
+                    Parameters seed = new() { Count = Count };
+                    Dispatch(cmd, Kernel.ClearGrid, 2 * Cells / 256);
+                    Dispatch(cmd, Kernel.Deposit, (Count + 127) / 128, seed);
+                    Dispatch(cmd, Kernel.SampleDensity, (Count + 127) / 128, seed);
+                    densityReady = true;
+                }
+            }
             extent = Vector3.Min(new Vector3(halfDepth), extent + Vector3.Abs(camera.Forward) * halfDepth);
         }
         else if (camera.View == WebView.Follow) extent += Vector3.Abs(camera.Forward) * halfDepth;
@@ -334,7 +368,8 @@ unsafe sealed class WebMesh : IDisposable
             Right = new(camera.Right * pixels, 0),
             Down = new(-camera.Up * pixels, 0),
             Normal = new(normal, offset),
-            Extent = new(extent, camera.View == WebView.Volume ? -1 : radius),
+            Extent = new(extent, sphere ? -1 : radius),
+            Shell = shell,
             Width = width,
             Height = height,
             DensityScale = densityScale,

@@ -7,8 +7,15 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
     int Color, float Exposure, int[] Steps, CameraAction[] Actions, string Output, int Benchmark,
     double? ThetaOverride, double? StepOverride, float ParticleSize, bool Fullscreen,
     bool UseGpu, int ProfileSteps, int[] CompareSteps, WebSettings? Web, float Slice, float Depth, bool Fast,
-    bool PauseAtOne, WebView View, float Radius)
+    bool PauseAtOne, WebView View, float Radius, ShellSettings Shell)
 {
+    public Camera WebCamera()
+    {
+        var camera = Camera.Web(Slice, View, Radius);
+        camera.Shell = Shell;
+        return camera;
+    }
+
     public static readonly JsonSerializerOptions Json = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase, IncludeFields = true, WriteIndented = true,
@@ -23,7 +30,8 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
           --mode cloud|web    Isolated cloud (default) or GPU Cosmic Web
           --mode web --n 262144|1000000|2097152|4096000|8000000 --mesh 128|256
           --field 64|128|256 --contrast 0.060    Defaults to mesh 128 and field 64
-          --slice-mode fixed|volume|follow --radius 0.8 --slice 0.5 --depth 0.14
+          --slice-mode fixed|volume|follow|shell --radius 0.8 --slice 0.5 --depth 0.14
+          --shell-radius 0.836 --shell-thickness 0.08332 --filament-emphasis 1
           Web defaults to a fixed slice and exposure 1.15
           --layout glass|lattice --resolution 256|512|1024|2048    Steps from a=0.025 to a=1
           --pause-at-one       Pause at a=1 instead of continuing automatically
@@ -51,6 +59,8 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         string layout = "glass";
         WebView view = Camera.DefaultView;
         float radius = Camera.DefaultRadius;
+        var shell = ShellSettings.Default;
+        bool shellOptions = false;
         int field = WebSettings.DefaultField;
         int resolution = 512, mesh = WebSettings.DefaultMesh;
         bool pauseAtOne = false;
@@ -80,10 +90,14 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 case "--mesh": mesh = int.Parse(Next()); break;
                 case "--field": field = int.Parse(Next()); break;
                 case "--radius": radius = float.Parse(Next()); break;
+                case "--shell-radius": shell = shell with { Radius = float.Parse(Next()) }; shellOptions = true; break;
+                case "--shell-thickness": shell = shell with { Thickness = float.Parse(Next()) }; shellOptions = true; break;
+                case "--filament-emphasis": shell = shell with { Emphasis = float.Parse(Next()) }; shellOptions = true; break;
                 case "--slice-mode": view = Next() switch
                 {
                     "volume" => WebView.Volume, "fixed" => WebView.Fixed, "follow" => WebView.Follow,
-                    _ => throw new ArgumentException("Choose --slice-mode volume, fixed or follow.")
+                    "shell" => WebView.Shell,
+                    _ => throw new ArgumentException("Choose --slice-mode volume, fixed, follow or shell.")
                 }; break;
                 case "--resolution": resolution = int.Parse(Next()); break;
                 case "--pause-at-one": pauseAtOne = true; break;
@@ -135,7 +149,16 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 throw new ArgumentException("Choose --mesh 128 or 256 and --field 64, 128 or 256.");
             if (!(radius is >= 0.1f and <= 1.25f))
                 throw new ArgumentException("Choose a volume radius in the range 0.1–1.25.");
-            if (!args.Contains("--slice-mode") && args.Contains("--radius")) view = WebView.Volume;
+            if (!args.Contains("--slice-mode"))
+            {
+                if (shellOptions) view = WebView.Shell;
+                else if (args.Contains("--radius")) view = WebView.Volume;
+            }
+            if (shellOptions && view != WebView.Shell)
+                throw new ArgumentException("Shell parameters require Shell view.");
+            if (view == WebView.Shell && args.Contains("--radius"))
+                throw new ArgumentException("Use --shell-radius for Shell. The --radius option controls Volume.");
+            shell.Validate();
             if (!args.Contains("--exposure")) exposure = Camera.DefaultWebExposure;
             web = new(count ?? WebSettings.DefaultCount, seed, contrast, resolution, layout == "glass", mesh, field);
             if (!WebSettings.Counts.Contains(web.Count) || !(contrast is >= 0.025 and <= 0.2)
@@ -147,7 +170,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         }
         else if (mode != "cloud") throw new ArgumentException("Choose --mode cloud or --mode web.");
         else if (args.Contains("--layout") || args.Contains("--resolution") || args.Contains("--mesh")
-            || args.Contains("--slice-mode") || args.Contains("--radius") || args.Contains("--field") || pauseAtOne)
+            || args.Contains("--slice-mode") || args.Contains("--radius") || args.Contains("--field") || shellOptions || pauseAtOne)
             throw new ArgumentException("Web initialization and expansion options require --mode web.");
         if (fast && (theta != null || solver != "tree")) throw new ArgumentException("Use --fast with tree gravity and no --theta override.");
         // Keep a separate small cloud ready when the initial mode is web.
@@ -171,7 +194,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         return new(new(n, seed, preset, solver, opening, epsilon, step, workers),
             w, h, backend, hud ?? steps.Length == 0, paused, color, exposure,
             steps, actions.OrderBy(a => a.Step).ToArray(), output, benchmark, theta, dt, particleSize, fullscreen,
-            compute == "gpu", profile, compare, web, slice, depth, fast, pauseAtOne, view, radius);
+            compute == "gpu", profile, compare, web, slice, depth, fast, pauseAtOne, view, radius, shell);
     }
 
     public static double DefaultStep(string preset) => preset == "cold" ? 1.0/2048 : 1.0/512;

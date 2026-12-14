@@ -136,7 +136,8 @@ static class Program
             {
                 while (web.Step < next)
                 {
-                    web.AdvanceTo((int)Math.Min(next, web.Step + 8), cancel);
+                    int target = (int)Math.Min(next, web.Step + 8);
+                    web.AdvanceTo(target, cancel, cacheDensity: target == next && o.View == WebView.Shell);
                     Advancing(i, web.Step, next);
                 }
             }

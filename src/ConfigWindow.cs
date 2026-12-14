@@ -10,12 +10,14 @@ enum Control
 {
     None, Help, Pause, Step, Fit, Fullscreen, Capture, Export, NewSeed, Preset, Count, CountOption,
     Speed, Dt, Color, Size, Exposure, Compute, Mode, Quality, Theta,
-    Restart, Contrast, Progress, Slice, Depth, Layout, Resolution, AtOne, Mesh, SliceMode, Field, Radius
+    Restart, Contrast, Progress, Slice, Depth, Layout, Resolution, AtOne, Mesh, SliceMode, Field, Radius,
+    ShellRadius, ShellThickness, FilamentEmphasis
 }
 
 record PanelState(Model Model, Diagnostics Stats, bool Paused, bool Fullscreen, bool UseGpu, float Speed,
     int Color, float Size, float Exposure, int Fps, int StepsPerSecond, string Message,
-    WebSettings? Web, long WebStep, float Slice, float Depth, long? Seeking, bool PauseAtOne, WebView View, float Radius);
+    WebSettings? Web, long WebStep, float Slice, float Depth, long? Seeking, bool PauseAtOne, WebView View, float Radius,
+    ShellSettings Shell);
 
 unsafe sealed partial class ConfigWindow : IDisposable
 {
@@ -26,7 +28,8 @@ unsafe sealed partial class ConfigWindow : IDisposable
     readonly record struct Target(Control Id, SKRect Box, int Value = 0)
     {
         public bool IsSlider => Id is Control.Speed or Control.Dt or Control.Size or Control.Exposure
-            or Control.Theta or Control.Contrast or Control.Progress or Control.Slice or Control.Depth or Control.Radius;
+            or Control.Theta or Control.Contrast or Control.Progress or Control.Slice or Control.Depth or Control.Radius
+            or Control.ShellRadius or Control.ShellThickness or Control.FilamentEmphasis;
         public bool OnRelease => Id is Control.Contrast or Control.Progress;
     }
 

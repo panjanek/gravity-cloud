@@ -17,7 +17,8 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
           --start-scale 0.32 --end-scale 1.10 --progression linear|logarithmic
           --mesh 128|256 --field 64|128|256 --contrast 0.060 --layout glass|lattice
           --steps-to-one 256|512|1024|2048  (default 512)
-          --view fixed|volume|follow --radius 0.8 --slice 0.5 --depth 0.14
+          --view fixed|volume|follow|shell --radius 0.8 --slice 0.5 --depth 0.14
+          --shell-radius 0.836 --shell-thickness 0.08332 --filament-emphasis 1
           Defaults to mesh 128, field 64, fixed slice and exposure 1.15
         Isolated cloud
           --start-time 0 --end-time 2 --preset warm|rotating|cold
@@ -64,6 +65,10 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
         var camera = job.Camera;
         var output = job.Output;
         var time = job.Timeline;
+        // A view override can replace an exported scene with controls for another projection.
+        if (flags.TryGetValue("--view", out string? projection) || flags.TryGetValue("--slice-mode", out projection))
+            image = projection == "shell" ? image with { Radius = null }
+                : image with { ShellRadius = null, ShellThickness = null, FilamentEmphasis = null };
         if (overwrite && resume) throw new ArgumentException("Choose --resume or --overwrite.");
         if (overwrite || resume) output = output with { Resume = resume };
 
@@ -112,6 +117,9 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
                 case "--exposure": image = image with { Exposure = float.Parse(v) }; break;
                 case "--view": case "--slice-mode": image = image with { View = v }; break;
                 case "--radius": image = image with { Radius = float.Parse(v) }; break;
+                case "--shell-radius": image = image with { ShellRadius = float.Parse(v) }; break;
+                case "--shell-thickness": image = image with { ShellThickness = float.Parse(v) }; break;
+                case "--filament-emphasis": image = image with { FilamentEmphasis = float.Parse(v) }; break;
                 case "--slice": image = image with { Slice = float.Parse(v) }; break;
                 case "--depth": image = image with { Depth = float.Parse(v) }; break;
                 case "--color": image = image with { Color = v }; break;
@@ -150,7 +158,7 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
                 time = time with { StartScale = 0.32, EndScale = 1.10 };
             time = time with { Progression = time.Progression ?? "linear" };
         }
-        var view = Camera.Web(options.Slice, options.View, options.Radius);
+        var view = options.WebCamera();
         job = job with
         {
             Simulation = SceneConfig.From(options.Model, options.Web, options.UseGpu),
@@ -190,13 +198,17 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
             Add("--resolution", s.StepsToOne);
             Add("--slice-mode", r.View);
             Add("--radius", r.Radius);
+            Add("--shell-radius", r.ShellRadius);
+            Add("--shell-thickness", r.ShellThickness);
+            Add("--filament-emphasis", r.FilamentEmphasis);
             Add("--slice", r.Slice);
             Add("--depth", r.Depth);
         }
         else
         {
             if (s.Layout != null || s.GravityMesh != null || s.InitialField != null || s.InitialContrast != null
-                || s.StepsToOne != null || r.View != null || r.Radius != null || r.Slice != null || r.Depth != null)
+                || s.StepsToOne != null || r.View != null || r.Radius != null || r.Slice != null || r.Depth != null
+                || r.ShellRadius != null || r.ShellThickness != null || r.FilamentEmphasis != null)
                 throw new ArgumentException("Web settings require --mode web.");
             Add("--preset", s.Preset);
             Add("--solver", s.Solver);

@@ -201,7 +201,10 @@ partial class ConfigWindow
             Text(label, 24, baseline, 15, Ink);
             Right(value, baseline, Accent, 15);
             bool compact = web && id != Control.Progress;
-            float left = compact ? 153 : 24, length = compact ? 150 : 348;
+            bool shellRow = s.View == WebView.Shell && id is Control.ShellRadius or Control.ShellThickness
+                or Control.FilamentEmphasis or Control.Exposure;
+            float left = !compact ? 24 : shellRow ? 169 : 153;
+            float length = (compact ? 303 : 372) - left;
             float y = baseline + (compact ? -5 : 21), x = left + length * scale.Position;
             Target t = new(id, new SKRect(left, y - 15, left + length, y + 15));
             targets.Add(t);
@@ -248,11 +251,21 @@ partial class ConfigWindow
                 while (timelineEnd < Math.Max(s.WebStep, s.Seeking ?? 0)) timelineEnd *= 2;
             long step = pressed.Id == Control.Progress ? (long)(preview ?? s.WebStep) : s.Seeking ?? s.WebStep;
             Slider(Control.Progress, 550, "Expansion", $"Step {step:N0}", new(step, 0, timelineEnd, timelineEnd, true));
-            Slider(Control.Speed, 604, "Playback speed", $"{s.Speed:0.###}×", new(s.Speed, -3, 2, 5));
-            Rule(619);
-            Text("View", 24, 650, 15, Ink);
-            Choices(Control.SliceMode, 99, 628, ["Volume", "Fixed", "Follow"], (int)s.View);
-            if (s.View == WebView.Volume)
+            Slider(Control.Speed, 600, "Playback speed", $"{s.Speed:0.###}×", new(s.Speed, -3, 2, 5));
+            Text("View", 24, 636, 15, Ink);
+            Choices(Control.SliceMode, 78, 614, ["Volume", "Fixed", "Follow", "Shell"], (int)s.View);
+            if (s.View == WebView.Shell)
+            {
+                var shell = s.Shell;
+                Slider(Control.ShellRadius, 670, "Shell radius", $"{100*shell.Radius:0.#}%",
+                    new(shell.Radius, ShellSettings.MinRadius, ShellSettings.MaxRadius, 575, true));
+                Slider(Control.ShellThickness, 700, "Shell thickness", $"{100*shell.Thickness:0.##}%",
+                    new(shell.Thickness, ShellSettings.MinThickness, ShellSettings.MaxThickness, 280, true));
+                Slider(Control.FilamentEmphasis, 730, "Filament emphasis", $"{100*shell.Emphasis:0}%",
+                    new(shell.Emphasis, 0, 1, 100, true));
+                Slider(Control.Exposure, 760, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
+            }
+            else if (s.View == WebView.Volume)
             {
                 Slider(Control.Radius, 685, "Volume radius", $"{100*s.Radius:0}%", new(s.Radius, 0.1, 1.25, 115, true));
                 Slider(Control.Exposure, 717, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
@@ -311,8 +324,11 @@ partial class ConfigWindow
             Control.AtOne => "Choose whether to pause at the gold tick.",
             Control.Mesh => "256³ resolves finer structure. Changing restarts.",
             Control.Field => "Initial density grid. Changing it restarts the run.",
-            Control.SliceMode => "Full volume, fixed slice or camera-aligned slice.",
+            Control.SliceMode => "Shell highlights a sphere that stays put in orbit.",
             Control.Radius => "Equal viewing radius along every axis.",
+            Control.ShellRadius => "Distance from the pivot, in box widths.",
+            Control.ShellThickness => "Widen the layer to include more structures.",
+            Control.FilamentEmphasis => "Favor strands over haze and dense knots.",
             Control.Slice => "Move the slice along its normal.",
             Control.Depth => "Fraction of the box included in the projection.",
             Control.Theta or Control.Quality => "Larger θ is faster. Prefer 0.3 for At rest.",

@@ -25,17 +25,26 @@ sealed record TimelineConfig(decimal Duration = 30, int Fps = 60,
 sealed record ImageConfig(int Width = 1920, int Height = 1080, float? Exposure = null,
     string? View = null, float? Radius = null, float? Slice = null, float? Depth = null,
     string? Color = null, float? ParticleSize = null, bool Hud = false,
-    int Supersampling = 1, float MotionBlur = 0)
+    int Supersampling = 1, float MotionBlur = 0,
+    float? ShellRadius = null, float? ShellThickness = null, float? FilamentEmphasis = null)
 {
     public static ImageConfig From(int width, int height, float exposure, bool hud, Camera camera,
-        float depth, int color, float particleSize) => camera.Orthographic
-        ? new(width, height, exposure, camera.View.ToString().ToLowerInvariant(), camera.Radius,
-            camera.Slice, depth, Hud: hud)
-        : new(width, height, exposure, Color: Options.Colors[color], ParticleSize: particleSize, Hud: hud);
+        float depth, int color, float particleSize)
+    {
+        if (!camera.Orthographic)
+            return new(width, height, exposure, Color: Options.Colors[color], ParticleSize: particleSize, Hud: hud);
+        if (camera.View == WebView.Shell)
+            return new(width, height, exposure, "shell", Slice: camera.Slice, Hud: hud,
+                ShellRadius: camera.Shell.Radius, ShellThickness: camera.Shell.Thickness,
+                FilamentEmphasis: camera.Shell.Emphasis);
+        return new(width, height, exposure, camera.View.ToString().ToLowerInvariant(), camera.Radius,
+            camera.Slice, depth, Hud: hud);
+    }
 }
 
 sealed record CameraKey(double Time, float Yaw = 0, float Pitch = 0, float Roll = 0,
-    float Zoom = 1, float[]? Target = null, float? Exposure = null, float? Radius = null);
+    float Zoom = 1, float[]? Target = null, float? Exposure = null, float? Radius = null,
+    float? ShellRadius = null, float? ShellThickness = null, float? FilamentEmphasis = null);
 
 sealed record CameraConfig(string? Preset = null, string Interpolation = "smooth",
     CameraKey[]? Keyframes = null, float[]? Target = null, float[]? Rotation = null,

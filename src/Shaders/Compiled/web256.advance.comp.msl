@@ -71,7 +71,7 @@ kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RW
         float3 _285 = _66.xyz + (_281 * Uniforms.dt);
         float3 _289 = _285 - (floor(_285 * float3(0.00390625)) * 256.0);
         float3 _292 = _289 - (step(float3(256.0), _289) * 256.0);
-        particles._m0[gl_GlobalInvocationID.x] = float4(_292, 1.0);
+        particles._m0[gl_GlobalInvocationID.x] = float4(_292, ((device float*)&particles._m0[gl_GlobalInvocationID.x])[3]);
         particles._m0[_268] = float4(_281, 0.0);
         break;
     } while(false);

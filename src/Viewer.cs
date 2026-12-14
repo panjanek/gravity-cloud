@@ -122,7 +122,8 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     void RefreshPanel(double now) =>
         panel.Refresh(new(model, state.Stats, Paused, fullscreen, playback?.Tree?.Accelerator != null, Speed, color,
             particleSize, exposure, fps, rate, now < messageUntil ? message : "",
-            web?.Settings, web?.Step ?? 0, camera.Slice, depth, webClock.Target, webClock.PauseAtOne, camera.View, camera.Radius), now);
+            web?.Settings, web?.Step ?? 0, camera.Slice, depth, webClock.Target, webClock.PauseAtOne, camera.View, camera.Radius,
+            camera.Shell), now);
 
     void DrawWeb(WebMesh mesh, double now)
     {
@@ -400,6 +401,9 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 break;
             case Control.SliceMode: camera.SetView((WebView)value); break;
             case Control.Radius: camera.Radius = (float)value; break;
+            case Control.ShellRadius: camera.Shell = camera.Shell with { Radius = (float)value }; break;
+            case Control.ShellThickness: camera.Shell = camera.Shell with { Thickness = (float)value }; break;
+            case Control.FilamentEmphasis: camera.Shell = camera.Shell with { Emphasis = (float)value }; break;
             case Control.AtOne:
                 webClock.PauseAtOne = value == 0;
                 break;
@@ -465,7 +469,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             StopCloud();
             renderer.SetWebPacing(true);
             panel.ModeChanged();
-            camera = Camera.Web(options.Slice, options.View, options.Radius);
+            camera = options.WebCamera();
             state = previous = new(0);
         }
         webClock.Play(webClock.Paused && web?.Step != webSettings.Resolution);

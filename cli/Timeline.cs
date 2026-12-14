@@ -70,7 +70,7 @@ sealed class Timeline
 sealed class CameraPath
 {
     readonly record struct Pose(double Time, Vector3 Target, Quaternion Rotation, float Distance,
-        float Exposure, float Radius);
+        float Exposure, float Radius, ShellSettings Shell);
     readonly Pose[] poses;
     readonly bool smooth;
     public Camera Camera { get; }
@@ -82,7 +82,7 @@ sealed class CameraPath
         if (c.Interpolation is not ("linear" or "smooth"))
             throw new ArgumentException("Camera interpolation must be smooth or linear.");
         smooth = c.Interpolation == "smooth";
-        Camera = o.Web == null ? new() : GravityCloud.Camera.Web(o.Slice, o.View, o.Radius);
+        Camera = o.Web == null ? new() : o.WebCamera();
 
         static Vector3 Point(float[]? a, Vector3 fallback) => a switch
         {
@@ -132,10 +132,15 @@ sealed class CameraPath
                 || key.Exposure is <= 0 or > 100 || key.Radius is < 0.1f or > 1.25f
                 || (key.Radius.HasValue && (o.Web == null || o.View != WebView.Volume)))
                 throw new ArgumentException("Check camera zoom, exposure and volume radius.");
+            if (o.View != WebView.Shell && (key.ShellRadius != null || key.ShellThickness != null || key.FilamentEmphasis != null))
+                throw new ArgumentException("Shell keyframes require Shell view.");
+            var shell = new ShellSettings(key.ShellRadius ?? o.Shell.Radius, key.ShellThickness ?? o.Shell.Thickness,
+                key.FilamentEmphasis ?? o.Shell.Emphasis);
+            shell.Validate();
             const float rad = MathF.PI / 180;
             Quaternion delta = Quaternion.CreateFromYawPitchRoll(key.Yaw * rad, key.Pitch * rad, key.Roll * rad);
             poses[i] = new(key.Time, Point(key.Target, target), rotation * delta, distance / key.Zoom,
-                key.Exposure ?? o.Exposure, key.Radius ?? o.Radius);
+                key.Exposure ?? o.Exposure, key.Radius ?? o.Radius, shell);
         }
     }
 
@@ -150,6 +155,8 @@ sealed class CameraPath
         Camera.SetPose(Vector3.Lerp(a.Target, b.Target, u), Quaternion.Slerp(a.Rotation, b.Rotation, u),
             a.Distance * MathF.Pow(b.Distance / a.Distance, u), Camera.ReferenceDistance);
         Camera.Radius = float.Lerp(a.Radius, b.Radius, u);
+        Camera.Shell = new(float.Lerp(a.Shell.Radius, b.Shell.Radius, u),
+            float.Lerp(a.Shell.Thickness, b.Shell.Thickness, u), float.Lerp(a.Shell.Emphasis, b.Shell.Emphasis, u));
         return float.Lerp(a.Exposure, b.Exposure, u);
     }
 }

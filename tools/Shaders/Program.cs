@@ -58,7 +58,7 @@ unsafe class Program
                 Compile("web.offline.comp", "#define OFFLINE 1\n#define shade main\n" + sourceText);
                 Compile("web.projectOffline.comp", "#define OFFLINE 1\n#define project main\n" + sourceText);
                 Compile("web256.projectOffline.comp", "#define FINE_MESH 1\n#define OFFLINE 1\n#define project main\n" + sourceText);
-                foreach (string kernel in new[] { "clearGrid", "deposit", "forwardFFT", "inverseFFT", "gradient", "advance", "project", "shade" })
+                foreach (string kernel in new[] { "clearGrid", "deposit", "sampleDensity", "forwardFFT", "inverseFFT", "gradient", "advance", "project", "shade" })
                 {
                     Compile($"web.{kernel}.comp", $"#define {kernel} main\n" + sourceText);
                     if (kernel is not ("clearGrid" or "shade"))

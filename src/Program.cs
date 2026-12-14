@@ -52,11 +52,11 @@ static unsafe class Program
     static void CaptureWeb(Options o, Renderer renderer)
     {
         using var web = renderer.CreateWeb(o.Web!);
-        var camera = Camera.Web(o.Slice, o.View, o.Radius);
+        var camera = o.WebCamera();
         int action = 0;
         foreach (int target in o.Steps)
         {
-            web.AdvanceTo(target);
+            web.AdvanceTo(target, cacheDensity: camera.View == WebView.Shell && camera.Shell.Emphasis > 0);
             while (action < o.Actions.Length && o.Actions[action].Step <= target)
                 camera.Apply(o.Actions[action++], (float)o.Width / o.Height, []);
             SaveWeb(renderer, o.Output, $"step-{target:D6}", web, camera, o.Depth, o.Exposure, o.Hud);
@@ -131,7 +131,7 @@ static unsafe class Program
     static void BenchmarkWeb(Options o, Renderer renderer)
     {
         using var web = renderer.CreateWeb(o.Web!);
-        var camera = Camera.Web(o.Slice, o.View, o.Radius);
+        var camera = o.WebCamera();
         renderer.DrawWeb(web, 1, camera, o.Depth, o.Exposure);
         web.Rewind();
         renderer.WaitIdle();

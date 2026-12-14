@@ -317,6 +317,54 @@ public class WebTests
         finally { File.Delete(path); SDL_Quit(); }
     }
 
+    [TestCase(128)]
+    [TestCase(256)]
+    [NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public unsafe void GpuWebShellSamplesThePeriodicMeshWithoutMovingParticles(int size)
+    {
+        Renderer.Check(SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO));
+        try
+        {
+            const int n = 64 * 64 * 64;
+            string backend = Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto";
+            var o = Options.Parse(["--mode", "web", "--n", n.ToString(), "--mesh", size.ToString(),
+                "--layout", "lattice", "--size", "345x233", "--backend", backend]);
+            using var renderer = new Renderer(null, o);
+            using var web = renderer.CreateWeb(o.Web!);
+            var data = new Vector4[2*n];
+            // Each particle occupies the center of a distinct cell with eight
+            // equal CIC weights. The last cells straddle the periodic boundary.
+            int spacing = size / 64;
+            for (int i = 0; i < n; i++)
+                data[i] = new Vector4(new Vector3(1+i%64, 1+i/64%64, 1+i/4096)*spacing - new Vector3(0.5f), 1);
+            web.Initialize(data);
+            var camera = Camera.Web(view: WebView.Shell);
+            var positions = new Vector4[n];
+            void CheckDensity()
+            {
+                web.ReadPositions(positions);
+                foreach (int i in new[] { 0, n/2, n-1 })
+                    Assert.That(positions[i].W, Is.EqualTo(spacing*spacing*spacing/8f).Within(1e-5f));
+            }
+            renderer.DrawWeb(web, 0, camera, o.Depth, o.Exposure);
+            CheckDensity();
+            Assert.That(web.Step, Is.Zero);
+            web.Rewind();
+            web.AdvanceTo(1, cacheDensity: true);
+            CheckDensity();
+            web.Rewind();
+            web.AdvanceTo(1);
+            web.ReadPositions(data.AsSpan(0, n));
+            for (int i = 0; i < n; i += 1021)
+            {
+                Vector4 expected = data[i];
+                expected.W = positions[i].W;
+                Assert.That(positions[i], Is.EqualTo(expected));
+            }
+        }
+        finally { SDL_Quit(); }
+    }
+
     [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
     public unsafe void GpuWebRewindAndProjectionAreRepeatable()
     {
@@ -346,6 +394,21 @@ public class WebTests
             Assert.That(Capture().SequenceEqual(initial), Is.True);
             web.AdvanceTo(32);
             Assert.That(Capture().SequenceEqual(evolved), Is.True);
+
+            camera.SetView(WebView.Shell);
+            byte[] shell = Capture();
+            Assert.That(Capture(), Is.EqualTo(shell));
+            foreach (var controls in new[] {
+                ShellSettings.Default with { Radius = 0.6f },
+                ShellSettings.Default with { Thickness = 0.2f },
+                ShellSettings.Default with { Emphasis = 0 } })
+            {
+                camera.Shell = controls;
+                Assert.That(Capture().SequenceEqual(shell), Is.False);
+            }
+            Assert.That(web.Step, Is.EqualTo(32));
+            camera.SetView(WebView.Fixed);
+            Assert.That(Capture(), Is.EqualTo(evolved));
         }
         finally { File.Delete(path); SDL_Quit(); }
     }

@@ -92,6 +92,20 @@ Use the [web controls](docs/web-controls.png) to choose 262,144, 1,000,000, 2,09
 - Left drag rotates about the pivot. Right or middle drag pans. The wheel zooms around the pointer. **Home** restores the starting orientation and center. The camera works while paused and throughout expansion.
 - Playback ranges from ⅛× to 4×. At 1× the solver takes at most one step per frame to avoid prolonged stutter after missed refreshes. The actual rate depends on display refresh, GPU and viewport size.
 
+#### Shell controls
+
+Select **Cosmic Web → Shell** for an orbit. Both sides of a spherical layer around the camera pivot stay visible through a 90° turn. A dim background gives context. Panning moves the pivot through the simulated box.
+
+You can adjust all three sliders while paused or running. They change only the projection. **E** exports the current settings for the [offline renderer](docs/rendering.md#shell).
+
+| Slider | Default | Effect |
+|---|---:|---|
+| Shell radius | 83.6% | Distance from the pivot to the brightest layer, in box widths. Zoom in if a small shell leaves the corners dark. |
+| Shell thickness | 8.33% | Width of the layer at half its peak brightness, in box widths. A thinner layer separates overlapping strands. |
+| Filament emphasis | 100% | Favors strands over diffuse material and dense knots. Set it to zero to see the same layer without density weighting. |
+
+![Shell view with 8 million particles at a = 1](docs/shell.png)
+
 This is an illustrative matter-only universe. The bright knots are concentrations of collisionless matter. Gas, star formation and dark energy are outside the model. See [physics, performance measurements and reproduction steps](docs/cosmic-web.md).
 
 ## Reproduce a view
@@ -102,6 +116,7 @@ dotnet run -c Release --project src -- --n 4096 --camera orbit-test.json --captu
 dotnet run -c Release --project src -- --preset cold --n 4096 --camera fit-cold.json --capture-steps 2048,2304 --out captures/cold
 dotnet run -c Release --project src -- --preset rotating --seed 42 --n 16384 --particle-size 1 --capture-steps 880 --out captures/spin
 dotnet run -c Release --project src -- --mode web --n 8000000 --seed 42 --mesh 256 --field 128 --contrast 0.165 --slice-mode volume --radius 0.8 --capture-steps 0,256,512,704 --out captures/web
+dotnet run -c Release --project src -- --mode web --slice-mode shell --shell-radius 0.836 --shell-thickness 0.08332 --filament-emphasis 1
 dotnet run -c Release --project src -- --mode web --n 2097152 --layout lattice --resolution 1024 --pause-at-one
 dotnet run -c Release --project src -- --mode web --n 4096000 --mesh 128 --field 64 --contrast 0.115 --slice-mode fixed --depth 0.2 --pause-at-one
 dotnet run -c Release --project src -- --mode web --n 8000000 --mesh 256 --field 256 --slice-mode follow --capture-steps 512 --out captures/fine
