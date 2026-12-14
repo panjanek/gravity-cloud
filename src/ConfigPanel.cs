@@ -187,7 +187,7 @@ partial class ConfigWindow
             Choices(Control.Preset, 24, 266, ["1  Warm", "2  At rest", "3  Spin"], preset);
         }
         else if (s.Web?.Galaxy != null)
-            Choices(Control.GalaxyTab, 24, 265, ["Halo & camera", "Rotating disk"], galaxyTab);
+            Choices(Control.GalaxyTab, 24, 265, ["Halo & camera", "Rotation"], galaxyTab);
         else
         {
             Text("Initial layout", 24, 287, 15, Ink);
@@ -254,7 +254,7 @@ partial class ConfigWindow
                 Text("Camera", 24, 538, 15, Ink);
                 Choices(Control.Track, 153, 516, ["Free", "Track halo"], g.Follow ? 1 : 0);
                 double birth = Edit(Control.Birth,referenceStep);
-                Slider(Control.Birth, 578, "Disk birth", $"{birth:0}", new(birth, galaxy.Resolution/2, 2*galaxy.Resolution, 3*galaxy.Resolution/2, true));
+                Slider(Control.Birth, 578, "Spin at step", $"{birth:0}", new(birth, galaxy.Resolution/2, 2*galaxy.Resolution, 3*galaxy.Resolution/2, true));
                 Slider(Control.Exposure, 615, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure,-5,5,100));
             }
             else
@@ -264,19 +264,31 @@ partial class ConfigWindow
                 double tilt = Edit(Control.DiskTilt,g.Tilt);
                 double angle = Edit(Control.DiskAzimuth,g.Azimuth);
                 double spin = Edit(Control.Spin,g.Spin);
-                Slider(Control.DiskRadius, 461, "Outer radius", $"{radius:0.##}", new(radius,1,9,160,true));
-                Slider(Control.DiskThickness, 499, "Thickness", $"{thick:0.###}", new(thick,.005,.6,119,true));
-                Slider(Control.DiskTilt, 537, "Tilt", $"{tilt:0}°", new(tilt,0,180,180,true));
-                Slider(Control.DiskAzimuth, 575, "Azimuth", $"{angle:0}°", new(angle,-360,360,720,true));
-                Slider(Control.Spin, 613, "Rotation", $"{spin:0.##}×", new(spin,-2,2,160,true));
+                Text("Rotate", 24, 456, 15, Ink);
+                Choices(Control.RotationSource, 153, 434, ["Halo", "Tracers"], g.RotateHalo ? 0 : 1);
+                Slider(Control.DiskRadius, 490, "Outer radius", $"{radius:0.##}", new(radius,1,9,160,true));
+                if (!g.RotateHalo)
+                    Slider(Control.DiskThickness, 521, "Thickness", $"{thick:0.###}", new(thick,.005,.6,119,true));
+                Slider(Control.DiskTilt, g.RotateHalo ? 531 : 552, "Tilt", $"{tilt:0}°", new(tilt,0,180,180,true));
+                Slider(Control.DiskAzimuth, g.RotateHalo ? 572 : 583, "Azimuth", $"{angle:0}°", new(angle,-360,360,720,true));
+                Slider(Control.Spin, 614, "Rotation", $"{spin:0.##}×", new(spin,-2,2,160,true));
             }
             Rule(630);
-            Slider(Control.WebLight, 656, "Web light", $"{100*g.WebLight:0.#}%", new(g.WebLight,0,1,200,true));
-            Slider(Control.DiskLight, 693, "Disk light", $"{g.DiskLight:0.##}×", new(g.DiskLight,0,5,100,true));
+            if (g.RotateHalo)
+            {
+                Text("Spin the existing halo", 24, 657, 15, Ink, true);
+                Text("Changes particle velocities. Adds no tracers.", 24, 682, 14, Muted);
+            }
+            else
+            {
+                Slider(Control.WebLight, 656, "Web light", $"{100*g.WebLight:0.#}%", new(g.WebLight,0,1,200,true));
+                Slider(Control.DiskLight, 693, "Disk light", $"{g.DiskLight:0.##}×", new(g.DiskLight,0,5,100,true));
+            }
             Button(Control.SeekDisk,24,714,138,38,primary:true);
-            Text("Jump to disk",93,738,14,Dark,true,SKTextAlign.Center);
+            Text("Jump to spin",93,738,14,Dark,true,SKTextAlign.Center);
             Right(s.WebStep < g.SelectAt(galaxy.Resolution) ? $"Halo search at {g.SelectAt(galaxy.Resolution)}" :
-                s.WebStep < referenceStep ? $"Disk at step {referenceStep}" : $"{g.Tracers:N0} tracers",738,Accent);
+                s.WebStep <= referenceStep ? $"Spin at step {referenceStep}" :
+                g.RotateHalo ? "Halo spin applied" : $"{g.Tracers:N0} tracers",738,Accent);
         }
         else if (s.Web is { } settings)
         {
@@ -366,17 +378,18 @@ partial class ConfigWindow
         {
             Control.Count or Control.CountOption => "Changing particle count restarts this preset.",
             Control.Contrast => "Release to restart with this fluctuation strength.",
-            Control.Progress when s.Web?.Galaxy != null => "Release to seek. Gold marks disk birth.",
+            Control.Progress when s.Web?.Galaxy != null => "Release to seek. Gold marks the spin step.",
             Control.Progress => "Release to seek. The gold tick marks a = 1.",
             Control.Refine => "Refine near the halo. Changing restarts the run.",
             Control.Track => "Follow the halo while keeping mouse control.",
             Control.Halo => "Choose a peak by mass. Changing may rewind.",
             Control.SeekDisk => "Seek to the first winding arms and pause.",
-            Control.Birth => "Set disk birth step. Changing may rewind.",
+            Control.Birth => "Set the spin step. Changing may rewind.",
+            Control.RotationSource => "Spin existing matter or add tracers. Restarts.",
             Control.WebLight => "Web brightness after the disk fades in.",
             Control.DiskLight => "Independent light from massless tracers.",
-            Control.DiskRadius or Control.DiskThickness => "In 128³ cells. Editing a live disk rewinds.",
-            Control.DiskTilt or Control.DiskAzimuth => "Initial disk axis. Editing a live disk rewinds.",
+            Control.DiskRadius or Control.DiskThickness => "In 128³ cells. Editing after spin rewinds.",
+            Control.DiskTilt or Control.DiskAzimuth => "Spin axis. Editing after spin rewinds.",
             Control.Spin => "Negative reverses spin. Editing rewinds.",
             Control.Speed when s.Web?.Galaxy != null => "Playback uses smaller ticks near the halo.",
             Control.GalaxyTab => "Switch panels without restarting.",

@@ -15,7 +15,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     Playback? playback;
     WebMesh? web;
     WebSettings webSettings = options.Web ?? new(WebSettings.DefaultCount, options.Model.Seed);
-    GalaxySettings galaxySettings = options.Web?.Galaxy ?? new();
+    GalaxySettings galaxySettings = options.Web?.Galaxy ?? GalaxySettings.Defaults([]);
     readonly WebPlayback webClock = new() { Paused = options.Paused, PauseAtOne = options.PauseAtOne };
     readonly WebProfile? webProfile = options.Web != null && options.ProfileSteps > 0 ? new() : null;
     bool useGpu = options.UseGpu, cloudPaused = options.Paused;
@@ -393,6 +393,11 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 StartWeb(webSettings with { Galaxy = g with { Refine = value == 1 } });
                 return;
             }
+            if (control == Control.RotationSource && (value == 0) != g.RotateHalo)
+            {
+                StartWeb(webSettings with { Galaxy = g with { RotationSource = value == 0 ? "halo" : "tracers" } });
+                return;
+            }
             var next = control switch
             {
                 Control.Halo => g with { Halo = 1 + (int)value },
@@ -413,7 +418,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 {
                     webClock.Play(true);
                     ResetRates();
-                    Notify("Rewound · Jump to disk to preview");
+                    Notify("Rewound · Jump to spin to preview");
                 }
                 galaxySettings = next;
                 webSettings = mesh.Settings;

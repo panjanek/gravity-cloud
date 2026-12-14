@@ -51,7 +51,7 @@ Options on the command line override JSON regardless of order. All relative path
 | Purpose | Command-line arguments | JSON fields |
 |---|---|---|
 | Scene | `--mode cloud\|web\|galaxy`, `--n`, `--seed` | `simulation.mode`, `particles`, `seed` |
-| [Galaxy](galaxy.md) | `--halo`, `--anchor`, `--birth-step`, `--refine`, `--follow`, `--tracers`, disk and light options | `simulation.galaxy` |
+| [Galaxy](galaxy.md) | `--rotation-source halo\|tracers`, `--halo`, `--anchor`, `--birth-step`, `--refine`, `--follow`, `--tracers`, disk and light options | `simulation.galaxy` |
 | GPU API | `--backend auto\|direct3d12\|vulkan\|metal` | top-level `backend` |
 | Web | `--layout`, `--mesh`, `--field`, `--contrast`, `--steps-to-one` | `simulation.layout`, `gravityMesh`, `initialField`, `initialContrast`, `stepsToOne` |
 | Cloud | `--preset`, `--compute`, `--solver`, `--theta`, `--epsilon`, `--dt`, `--workers` | same names in `simulation` |
@@ -60,7 +60,7 @@ Options on the command line override JSON regardless of order. All relative path
 | Web view | `--view volume\|fixed\|follow\|shell`, `--radius`, `--slice`, `--depth` | `render.view`, `radius`, `slice`, `depth` |
 | Shell | `--shell-radius`, `--shell-thickness`, `--filament-emphasis` | `render.shellRadius`, `shellThickness`, `filamentEmphasis` |
 | Cloud appearance | `--color`, `--particle-size` | `render.color`, `particleSize` |
-| Camera | `--camera`, `--interpolation` | `camera.preset`, `interpolation`, optional `keyframes` |
+| Camera | `--camera`, `--interpolation`, `--orbit-degrees` | `camera.preset`, `interpolation`, `orbitDegrees`, optional `keyframes` |
 | Destination | `--out`, `--resume` | `output.directory`, `resume` |
 
 ### Timing
@@ -71,7 +71,7 @@ Choose one simulation range. Increasing video FPS adds output samples. Physics a
 
 - **All modes** accept `--start-step` and `--end-step` (`timeline.startStep` and `endStep`). The start defaults to zero. A step range overrides the physical units or step keys in a JSON scene.
 - **Variable speed** uses an array of `{ "time": 0, "step": 0 }` entries in `timeline.stepKeys` in place of other ranges. Give at least two keys, with times increasing from zero to the video duration and steps increasing or staying equal. The renderer interpolates steps linearly. Equal steps hold the simulation while the camera can move. A duration override rescales the key times.
-- **Galaxy** accepts the same scale controls as Cosmic Web. By default it runs from step zero until one fifth of the integration resolution past disk birth. At the default settings that is step 808. The [Galaxy movie](../examples/galaxy.json) speeds through the early growth and slows down for the close encounter.
+- **Galaxy** accepts the same scale controls as Cosmic Web. By default it runs from step zero until one fifth of the integration resolution past the spin step. At the default settings that is step 808. The [Galaxy movie](../examples/galaxy.json) speeds through the early growth and slows down for the close encounter.
 - **Cosmic Web** defaults to `--start-scale 0.32 --end-scale 1.10 --progression linear` to show filaments forming. If you give only one scale, the other endpoint defaults to 0.025 for the start or 1 for the end. Use `--start-scale 0.025 --end-scale 1 --progression logarithmic` for uniform sampling in ln(a) from the initial state. The default integration resolution is 512 steps to a = 1. An export uses the viewer's integration resolution. Values above 1 continue expansion.
 - **Isolated cloud** uses `--start-time 0 --end-time 2` (`startTime`, `endTime`) in simulation units. `--dt` sets the integration step.
 
@@ -81,7 +81,7 @@ The cloud interpolates the positions and velocities in consecutive snapshots. Co
 
 The default Cosmic Web view is a fixed slice at 50% center, 14% thickness and 1.15× exposure. Keep camera turns small for this view. For a 90° orbit, use `--view shell` to highlight a spherical layer, `--view volume` for the whole region or `--view follow` to rotate the slice with the camera.
 
-Choose `static` (default), `orbit` (90° yaw), `zoom` (2×) or `fly-through` (move along the initial viewing direction). A CLI preset replaces the JSON keyframes. For a custom path, supply a JSON array under `camera.keyframes`.
+Choose `static` (default), `orbit` (90° yaw), `zoom` (2×) or `fly-through` (move along the initial viewing direction). A CLI preset replaces the JSON keyframes and orbit angle. For a custom path, supply a JSON array under `camera.keyframes`.
 
 ```json
 {
@@ -96,7 +96,9 @@ Choose `static` (default), `orbit` (90° yaw), `zoom` (2×) or `fly-through` (mo
 }
 ```
 
-Times are increasing seconds from the start of the video. A duration override rescales the keyframe times. Before the first keyframe and after the last, the camera holds its pose. The angles `yaw`, `pitch` and `roll` are degrees relative to the starting orientation. Use intermediate keyframes for arcs over 180°. Each key can set an absolute `target` of `[x,y,z]`, a positive zoom multiplier, `exposure` and a volume `radius`. Omitted values use the starting pose and render settings. Web targets are in box widths and may cross periodic boundaries.
+Times are increasing seconds from the start of the video. A duration override rescales the keyframe times. Before the first keyframe and after the last, keyframed values hold steady. The angles `yaw`, `pitch` and `roll` are degrees relative to the starting orientation. Use intermediate keyframes for arcs over 180°. Each key can set an absolute `target` of `[x,y,z]`, a positive zoom multiplier, `exposure` and a volume `radius`. Omitted values use the starting pose and render settings. Web targets are in box widths and may cross periodic boundaries.
+
+For a continuous turn, set `camera.orbitDegrees` or `--orbit-degrees` to the signed total angle. This adds a constant-rate turn around the starting camera's up axis, independent of keyframe easing and simulation speed. It replaces the default 90° turn of the `orbit` preset. The [Galaxy example](../examples/galaxy.json) uses −88° over 88 seconds and keeps yaw, pitch and roll identical at every key so that only this turn changes the orientation. You can use angles larger than 180° for this continuous turn.
 
 Orientations use quaternion interpolation. Zoom is logarithmic. The default `smooth` eases into and out of each keyframe. Choose `linear` to move at a constant rate within each segment. Exported cameras include the starting quaternion in XYZW order, pivot, distance and reference distance.
 

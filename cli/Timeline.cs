@@ -94,6 +94,8 @@ sealed class CameraPath
         float Exposure, float Radius, ShellSettings Shell);
     readonly Pose[] poses;
     readonly bool smooth;
+    readonly Vector3 orbitAxis;
+    readonly double orbitRate;
     public Camera Camera { get; }
 
     public CameraPath(RenderRequest request, double duration)
@@ -122,6 +124,11 @@ sealed class CameraPath
                 throw new ArgumentException("Invalid camera quaternion.");
             rotation = Quaternion.Normalize(rotation);
         }
+        // A separate yaw clock keeps the camera turning through eased zooms
+        // and exposure changes, including when previewing individual frames.
+        if (!float.IsFinite(c.OrbitDegrees ?? 0)) throw new ArgumentException("Orbit angle must be finite.");
+        orbitAxis = Vector3.Transform(Vector3.UnitY, rotation);
+        orbitRate = (c.OrbitDegrees ?? 0) * (Math.PI / 180) / duration;
         float distance = c.Distance ?? Camera.Distance;
         float reference = c.ReferenceDistance ?? Camera.ReferenceDistance;
         if (!(distance > 0 && reference > 0)) throw new ArgumentException("Camera distances must be positive.");
@@ -137,6 +144,7 @@ sealed class CameraPath
         CameraKey[] keys = (c.Preset ?? (c.Keyframes == null ? "static" : "custom")) switch
         {
             "static" => [new(0)],
+            "orbit" when c.OrbitDegrees.HasValue => [new(0)],
             "orbit" => [new(0), new(duration, Yaw: 90)],
             "zoom" => [new(0), new(duration, Zoom: 2)],
             "fly-through" => [new(0), new(duration, Target: [destination.X, destination.Y, destination.Z])],
@@ -173,7 +181,10 @@ sealed class CameraPath
         var b = poses[Math.Min(poses.Length-1, i+1)];
         float u = a.Time == b.Time ? 0 : (float)Math.Clamp((time - a.Time)/(b.Time - a.Time), 0, 1);
         if (smooth) u = u*u*(3 - 2*u);
-        Camera.SetPose(Vector3.Lerp(a.Target, b.Target, u), Quaternion.Slerp(a.Rotation, b.Rotation, u),
+        var rotation = Quaternion.Slerp(a.Rotation, b.Rotation, u);
+        if (orbitRate != 0)
+            rotation = Quaternion.Normalize(Quaternion.CreateFromAxisAngle(orbitAxis, (float)(time * orbitRate)) * rotation);
+        Camera.SetPose(Vector3.Lerp(a.Target, b.Target, u), rotation,
             a.Distance * MathF.Pow(b.Distance / a.Distance, u), Camera.ReferenceDistance);
         Camera.Radius = float.Lerp(a.Radius, b.Radius, u);
         Camera.Shell = new(float.Lerp(a.Shell.Radius, b.Shell.Radius, u),

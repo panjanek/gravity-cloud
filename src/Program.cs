@@ -71,7 +71,7 @@ static unsafe class Program
         var size = renderer.DrawWeb(web, 0, camera, depth, exposure, prefix + ".png", caption);
         if (size.Width == 0) return;
         var meta = new { mode = web.Settings.Galaxy == null ? "web" : "galaxy", web.Settings, web.Settings.Mesh, web.Step,
-            web.ExactStep, web.HaloPosition, web.DiskActive,
+            web.ExactStep, web.HaloPosition, web.RotationActive, web.DiskActive,
             logScaleFactor = web.Settings.LogScale(web.ExactStep),
             scaleFactor = double.IsFinite(web.Settings.Scale(web.ExactStep)) ? web.Settings.Scale(web.ExactStep) : (double?)null,
             redshift = web.Settings.Redshift(web.ExactStep),

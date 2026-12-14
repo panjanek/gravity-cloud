@@ -12,7 +12,7 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
           --duration 30 --fps 60 --size 1920x1080 --exposure N --hud
           --start-step N --end-step N        Fixed steps in any mode, or set timeline.stepKeys in JSON
           --camera static|orbit|zoom|fly-through  Or set camera.keyframes in JSON
-          --interpolation smooth|linear
+          --interpolation smooth|linear --orbit-degrees N  Constant yaw over the whole movie
         Cosmic Web
           --start-scale 0.32 --end-scale 1.10 --progression linear|logarithmic
           --mesh 128|256 --field 64|128|256 --contrast 0.060 --layout glass|lattice
@@ -20,8 +20,9 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
           --view fixed|volume|follow|shell --radius 0.8 --slice 0.5 --depth 0.14
           --shell-radius 0.836 --shell-thickness 0.08332 --filament-emphasis 1
           Defaults to mesh 128, field 64, fixed slice and exposure 1.15
-        Galaxy (Cosmic Web with rotating tracers)
-          --mode galaxy --halo 1 --birth-step 706 --tracers 196608 --refine on|off --follow on|off
+        Galaxy (spin the existing halo or add massless tracers)
+          --mode galaxy --halo 1 --birth-step 706 --rotation-source halo|tracers
+          --tracers 196608 --refine on|off --follow on|off
           --anchor X,Y,Z    Optional halo search center in box widths
           --disk-radius 5.2 --disk-thickness 0.045 --disk-tilt 14 --disk-azimuth 55
           --disk-spin 1 --disk-light 1 --web-light 0.035
@@ -68,6 +69,7 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
         var scene = job.Simulation;
         var image = job.Render;
         var camera = job.Camera;
+        if (flags.ContainsKey("--camera")) camera = camera with { Keyframes = null, OrbitDegrees = null };
         var output = job.Output;
         var time = job.Timeline;
         // A view override can replace an exported scene with controls for another projection.
@@ -91,7 +93,7 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
         {
             if (GalaxySettings.IsOption(key))
             {
-                scene = scene with { Galaxy = (scene.Galaxy ?? new()).WithOption(key, v) };
+                scene = scene with { Galaxy = (scene.Galaxy ?? GalaxySettings.Defaults(flags.Keys)).WithOption(key, v) };
                 continue;
             }
             switch (key)
@@ -137,7 +139,8 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
                 case "--color": image = image with { Color = v }; break;
                 case "--particle-size": image = image with { ParticleSize = float.Parse(v) }; break;
                 case "--hud": case "--no-hud": image = image with { Hud = key == "--hud" }; break;
-                case "--camera": camera = camera with { Preset = v, Keyframes = null }; break;
+                case "--camera": camera = camera with { Preset = v }; break;
+                case "--orbit-degrees": camera = camera with { OrbitDegrees = float.Parse(v) }; break;
                 case "--interpolation": camera = camera with { Interpolation = v }; break;
                 case "--out": output = output with { Directory = v }; break;
                 case "--preview-frames": preview = v.Split(',').Select(int.Parse).Distinct().Order().ToArray(); break;

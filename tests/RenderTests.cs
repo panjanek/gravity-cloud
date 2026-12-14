@@ -92,6 +92,35 @@ public sealed class RenderTests
         Assert.That(Directory.Exists(Folder), Is.False);
     }
 
+    [Test]
+    public void ConstantOrbitContinuesAcrossSmoothKeysAndSupportsSparsePreviews()
+    {
+        File.WriteAllText(JobPath, """
+        {"simulation":{"mode":"web"},"timeline":{"duration":8},
+         "camera":{"orbitDegrees":-360,"keyframes":[
+           {"time":0,"yaw":80,"pitch":-3,"exposure":1},
+           {"time":4,"yaw":80,"pitch":-3,"exposure":2,"zoom":2},
+           {"time":8,"yaw":80,"pitch":-3,"exposure":1}]}}
+        """);
+        var path = new CameraPath(Job("--config", JobPath), 8);
+        foreach (float time in new[] { 0, 3.9f, 4, 4.1f, 8, 1, 4 })
+        {
+            path.Apply(time);
+            var pose = Camera.Web().Rotation *
+                Quaternion.CreateFromYawPitchRoll((80 - 45*time) * MathF.PI/180, -3 * MathF.PI/180, 0);
+            var expected = Vector3.Transform(-Vector3.UnitZ, pose);
+            Assert.That(Vector3.Distance(path.Camera.Forward, expected), Is.LessThan(1e-5f));
+        }
+        Assert.That(path.Apply(1), Is.EqualTo(1.15625f));
+        path.Apply(4);
+        Assert.That(path.Camera.Distance, Is.EqualTo(Camera.Web().Distance/2).Within(1e-6f));
+        Assert.That(Job("--config", JobPath, "--camera", "static").Config.Camera.OrbitDegrees, Is.Null);
+        var custom = new CameraPath(Job("--orbit-degrees", "-180", "--camera", "orbit"), 8);
+        custom.Apply(4);
+        Assert.That(custom.Camera.Forward.X, Is.EqualTo(1).Within(1e-6));
+        Assert.Throws<ArgumentException>(() => new CameraPath(Job("--orbit-degrees", "NaN"), 8));
+    }
+
     [TestCase((int)WebView.Fixed)]
     [TestCase((int)WebView.Volume)]
     [TestCase((int)WebView.Follow)]

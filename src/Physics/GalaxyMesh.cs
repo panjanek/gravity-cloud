@@ -11,17 +11,19 @@ unsafe sealed partial class WebMesh
     readonly SDL_GPUComputePipeline*[] finePatch = new SDL_GPUComputePipeline*[Enum.GetValues<Kernel>().Length];
     SDL_GPUBuffer* disk;
     Vector4[] samples = [];
-    bool tracking, diskActive;
+    bool tracking, rotationActive;
     int substeps = 1, fraction;
     long lastTrack;
     Vector3 center, previousCenter;
+    readonly HaloCameraTrack cameraTrack = new();
     GalaxySettings Galaxy => Settings.Galaxy!;
     int Selection => Galaxy.SelectAt(Settings.Resolution);
     int Birth => Galaxy.Birth(Settings.Resolution);
     int TrackInterval => Math.Max(1, Settings.Resolution / 256);
     public double ExactStep => Step + (double)fraction / substeps;
     public Vector3? HaloPosition => tracking ? center / M : null;
-    public bool DiskActive => diskActive;
+    public bool RotationActive => rotationActive;
+    public bool DiskActive => rotationActive && !Galaxy.RotateHalo;
     public double Tick => 1.0 / substeps;
 
     // Lighting and camera changes are immediate. Preserve the running web
@@ -30,11 +32,11 @@ unsafe sealed partial class WebMesh
     {
         var old = Galaxy;
         next.Validate(Settings.Resolution);
-        if (next.Tracers != old.Tracers || next.Refine != old.Refine)
+        if (next.Tracers != old.Tracers || next.Refine != old.Refine || next.RotateHalo != old.RotateHalo)
             throw new InvalidOperationException("Recreate the mesh when changing GPU resources.");
         bool reset = Step >= Math.Min(Selection, next.SelectAt(Settings.Resolution)) &&
             (old.Halo != next.Halo || old.BirthStep != next.BirthStep || old.Anchor != next.Anchor);
-        reset |= diskActive && old with { WebLight = next.WebLight, DiskLight = next.DiskLight,
+        reset |= rotationActive && old with { WebLight = next.WebLight, DiskLight = next.DiskLight,
             Follow = next.Follow } != next;
         Settings = Settings with { Galaxy = next };
         if (reset) Rewind();
@@ -49,7 +51,7 @@ unsafe sealed partial class WebMesh
             SetMesh(32, format, coarsePatch);
             SetMesh(128, format, finePatch);
         }
-        disk = Buffer((uint)Galaxy.Tracers * 32);
+        if (!Galaxy.RotateHalo) disk = Buffer((uint)Galaxy.Tracers * 32);
         samples = new Vector4[SampleCount];
     }
 
@@ -58,7 +60,7 @@ unsafe sealed partial class WebMesh
 
     void ResetGalaxy()
     {
-        tracking = diskActive = false;
+        tracking = rotationActive = false;
         fraction = 0;
         substeps = 1;
     }
@@ -85,6 +87,7 @@ unsafe sealed partial class WebMesh
             var front = (new Vector3(.5f) - Camera.Web().Forward * ShellSettings.Default.Radius) * M;
             center = front + Halo.Wrap(center - front, M);
             previousCenter = center;
+            cameraTrack.Reset(center);
             tracking = true;
             substeps = Math.Max(1, (Galaxy.Refine ? 3072 : 1536) / Settings.Resolution);
         }
@@ -93,16 +96,27 @@ unsafe sealed partial class WebMesh
             var predicted = center + (center - previousCenter) * .65f;
             previousCenter = center;
             center = Halo.Locate(samples, predicted, Settings.Mesh);
+            cameraTrack.Push(center);
         }
         lastTrack = Step;
     }
 
-    void SpawnDisk()
+    void StartRotation()
     {
         var state = new Vector4[2*Count];
         Download(particles, state);
         center = Halo.Locate(state.AsSpan(0, Settings.Count), center, Settings.Mesh);
-        var seed = Halo.Disk(Settings, center, state);
+        if (Galaxy.RotateHalo)
+        {
+            Halo.SpinHalo(Settings, center, state);
+            UploadRotation(particles, Count * 16, state.AsSpan(Settings.Count));
+        }
+        else UploadRotation(disk, 0, Halo.Disk(Settings, center, state));
+        rotationActive = true;
+    }
+
+    void UploadRotation(SDL_GPUBuffer* destination, uint offset, ReadOnlySpan<Vector4> seed)
+    {
         var bytes = (uint)seed.Length * 16;
         SDL_GPUTransferBufferCreateInfo info = new()
         {
@@ -118,11 +132,10 @@ unsafe sealed partial class WebMesh
             var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
             var copy = Need(SDL_BeginGPUCopyPass(cmd));
             SDL_GPUTransferBufferLocation src = new() { transfer_buffer = upload };
-            SDL_GPUBufferRegion dst = new() { buffer = disk, size = bytes };
+            SDL_GPUBufferRegion dst = new() { buffer = destination, offset = offset, size = bytes };
             SDL_UploadToGPUBuffer(copy, &src, &dst, false);
             SDL_EndGPUCopyPass(copy);
             SubmitAndWait(cmd);
-            diskActive = true;
         }
         finally { SDL_ReleaseGPUTransferBuffer(gpu, upload); }
     }
@@ -134,8 +147,11 @@ unsafe sealed partial class WebMesh
         while (ExactStep < target)
         {
             cancel.ThrowIfCancellationRequested();
+            // Preserve the last incoming drift for fractional samples just
+            // before birth. Change velocities only ahead of the first new kick.
+            if (Step == Birth && !rotationActive) StartRotation();
             long until = tracking ? lastTrack + TrackInterval : Selection;
-            if (tracking && !diskActive) until = Math.Min(until, Birth);
+            if (tracking && !rotationActive) until = Math.Min(until, Birth);
             long goal = (long)Math.Ceiling(Math.Min(target, until) * substeps - 1e-8);
             int steps = (int)Math.Min(BatchSize, goal - (Step * substeps + fraction));
             if (steps <= 0) break;
@@ -150,7 +166,7 @@ unsafe sealed partial class WebMesh
             if (Step == until && fraction == 0)
             {
                 Track();
-                if (Step == Birth) SpawnDisk();
+                if (Step == Birth && !Galaxy.RotateHalo) StartRotation();
             }
         }
         return (float)Math.Max(0, ExactStep - target);
@@ -203,12 +219,11 @@ unsafe sealed partial class WebMesh
     {
         halo = default;
         float approach = Ease((step - Selection)/(Birth - Selection));
-        float fade = Ease((step - Birth) * 512 / (10 * Settings.Resolution));
-        diskLight = diskActive ? Galaxy.DiskLight * fade : 0;
+        float fade = Galaxy.RotateHalo ? 0 : Ease((step - Birth) * 512 / (10 * Settings.Resolution));
+        diskLight = DiskActive ? Galaxy.DiskLight * fade : 0;
         exposure *= float.Lerp(1, Galaxy.WebLight, fade);
         if (!Galaxy.Follow) return camera;
-        float u = (float)Math.Clamp((step - lastTrack)/TrackInterval, 0, 1);
-        var focus = Vector3.Lerp(previousCenter, center, u) / M;
+        var focus = cameraTrack.Sample((float)((step - lastTrack) / TrackInterval)) / M;
         // Center before the close orbit. Scale manual pan by the same
         // magnification so cursor-anchored zoom remains stable.
         float lockOn = Ease((step - Selection) / (.45 * (Birth - Selection)));

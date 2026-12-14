@@ -11,20 +11,17 @@
     "stepsToOne": 512,
     "galaxy": {
       "birthStep": 706,
+      "rotationSource": "halo",
       "halo": 1,
       "anchor": [
         0.111,
         0.726,
         0.975
       ],
-      "tracers": 393216,
       "diskRadius": 5.2,
-      "thickness": 0.045,
       "tilt": 14,
       "azimuth": 55,
       "spin": 1,
-      "webLight": 0.12,
-      "diskLight": 2.35,
       "refine": true,
       "follow": true
     }
@@ -103,62 +100,63 @@
   },
   "camera": {
     "interpolation": "smooth",
+    "orbitDegrees": -88,
     "keyframes": [
       {
         "time": 0,
-        "yaw": 3,
-        "pitch": 1,
+        "yaw": 80,
+        "pitch": -3,
         "zoom": 1,
         "filamentEmphasis": 0.65,
         "exposure": 1.55
       },
       {
         "time": 37,
-        "yaw": 29,
-        "pitch": -2,
+        "yaw": 80,
+        "pitch": -3,
         "zoom": 1.45,
         "filamentEmphasis": 1,
         "exposure": 1.2
       },
       {
         "time": 45,
-        "yaw": 29,
-        "pitch": -2,
+        "yaw": 80,
+        "pitch": -3,
         "zoom": 1.45,
         "exposure": 1
       },
       {
         "time": 51,
-        "yaw": 29,
-        "pitch": -2,
+        "yaw": 80,
+        "pitch": -3,
         "zoom": 1.43,
         "exposure": 1.05
       },
       {
         "time": 64,
-        "yaw": -14,
-        "pitch": 3,
+        "yaw": 80,
+        "pitch": -3,
         "zoom": 1,
         "exposure": 1.06
       },
       {
         "time": 75,
-        "yaw": -14,
-        "pitch": 3,
+        "yaw": 80,
+        "pitch": -3,
         "zoom": 1.2,
         "exposure": 1.15
       },
       {
         "time": 88,
-        "yaw": -7,
-        "pitch": -4,
+        "yaw": 80,
+        "pitch": -3,
         "zoom": 0.95,
         "exposure": 1.45
       }
     ]
   },
   "output": {
-    "directory": "renders/galaxy-720p-v2",
+    "directory": "renders/galaxy-orbit-720p",
     "resume": true
   }
 }

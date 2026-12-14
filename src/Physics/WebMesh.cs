@@ -194,7 +194,7 @@ unsafe sealed partial class WebMesh : IDisposable
         else SDL_DispatchGPUCompute(pass, groups, 1, 1);
         SDL_EndGPUComputePass(pass);
         // Tracers sample exactly the same force passes. They never deposit mass.
-        if (k == Kernel.Advance && diskActive && bodies == null)
+        if (k == Kernel.Advance && DiskActive && bodies == null)
         {
             parameters.Count = (uint)Settings.Galaxy!.Tracers;
             Dispatch(cmd, k, (parameters.Count + 127) / 128, parameters, local, disk);

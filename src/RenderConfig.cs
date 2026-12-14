@@ -62,7 +62,7 @@ sealed record CameraKey(double Time, float Yaw = 0, float Pitch = 0, float Roll 
 sealed record CameraConfig(string? Preset = null, string Interpolation = "smooth",
     CameraKey[]? Keyframes = null, float[]? Target = null, float[]? Rotation = null,
     float? Distance = null, float? ReferenceDistance = null, float[]? PlaneNormal = null,
-    float PlaneOffset = 0)
+    float PlaneOffset = 0, float? OrbitDegrees = null)
 {
     public static CameraConfig From(Camera c) => new(
         Target: [c.Pivot.X, c.Pivot.Y, c.Pivot.Z],

@@ -1,6 +1,6 @@
 # Gravity Cloud
 
-A desktop 3D gravity simulator with three modes. **Isolated cloud** uses a double-precision CPU integrator and switchable CPU or GPU Barnes–Hut gravity. **Cosmic Web** evolves a periodic, expanding volume on the GPU. **[Galaxy](docs/galaxy.md)** follows one halo in the web and adds a rotating disk of massless tracers. SDL3 displays the result and a separate control panel.
+A desktop 3D gravity simulator with three modes. **Isolated cloud** uses a double-precision CPU integrator and switchable CPU or GPU Barnes–Hut gravity. **Cosmic Web** evolves a periodic, expanding volume on the GPU. **[Galaxy](docs/galaxy.md)** follows one halo and spins its existing particles or adds a rotating disk of massless tracers. SDL3 displays the result and a separate control panel.
 
 ![16,384 rotating particles at step 880](docs/rotating.png)
 
@@ -81,9 +81,9 @@ Color, apparent particle size and exposure affect only rendering. The camera rem
 
 ### Galaxy
 
-Press **5** and let the web form, or choose **Jump to disk** to seek ahead and pause. **Halo & camera** selects the target, local gravity resolution and tracking. **Rotating disk** adjusts the disk's orientation, size and initial rotation. Both tabs have independent controls for web and disk light.
+Press **5** and let the web form, or choose **Jump to spin** to seek ahead and pause. **Halo & camera** selects the target, local gravity resolution and tracking. **Rotation** adjusts the radius, axis and spin.
 
-The simulation inserts a smooth disk with an assigned spin. The evolving gravity field then bends and winds it. See [how Galaxy works](docs/galaxy.md) and the [88-second movie configuration](examples/galaxy.json).
+**Halo** assigns rotation to the existing clump once and then lets it evolve under gravity. **Tracers** adds a luminous, massless disk and leaves the original velocities alone. See [how Galaxy works](docs/galaxy.md) and the [88-second movie configuration](examples/galaxy.json).
 
 ![Tidal arms in the seed 42 encounter](docs/galaxy.png)
 

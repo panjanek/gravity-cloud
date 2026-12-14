@@ -28,7 +28,8 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
     public const string Usage = """
         Gravity Cloud
           --mode cloud|web|galaxy    Isolated cloud, Cosmic Web or Galaxy
-          --mode galaxy --halo 1 --birth-step 706 --tracers 196608 --refine on|off --follow on|off
+          --mode galaxy --halo 1 --birth-step 706 --rotation-source halo|tracers
+          --tracers 196608 --refine on|off --follow on|off
           --anchor X,Y,Z    Optional halo search center in box widths
           --disk-radius 5.2 --disk-thickness 0.045 --disk-tilt 14 --disk-azimuth 55
           --disk-spin 1 --disk-light 1 --web-light 0.035
@@ -87,7 +88,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
             string Next() => ++i < args.Length ? args[i] : throw new ArgumentException($"Missing value for {key}");
             if (GalaxySettings.IsOption(key))
             {
-                galaxy = (galaxy ?? new()).WithOption(key, Next());
+                galaxy = (galaxy ?? GalaxySettings.Defaults(args)).WithOption(key, Next());
                 continue;
             }
             switch (key)
@@ -152,7 +153,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         WebSettings? web = null;
         if (mode == "galaxy")
         {
-            galaxy ??= new();
+            galaxy ??= GalaxySettings.Defaults(args);
             galaxy.Validate(resolution);
             if (!args.Contains("--slice-mode")) view = WebView.Shell;
             if (view is not (WebView.Shell or WebView.Volume))

@@ -12,7 +12,7 @@ enum Control
     Speed, Dt, Color, Size, Exposure, Compute, Mode, Quality, Theta,
     Restart, Contrast, Progress, Slice, Depth, Layout, Resolution, AtOne, Mesh, SliceMode, Field, Radius,
     ShellRadius, ShellThickness, FilamentEmphasis, GalaxyTab, Halo, Refine, Track, SeekDisk, Birth,
-    DiskRadius, DiskThickness, DiskTilt, DiskAzimuth, Spin, WebLight, DiskLight
+    DiskRadius, DiskThickness, DiskTilt, DiskAzimuth, Spin, WebLight, DiskLight, RotationSource
 }
 
 record PanelState(Model Model, Diagnostics Stats, bool Paused, bool Fullscreen, bool UseGpu, float Speed,

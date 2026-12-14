@@ -50,9 +50,10 @@ static class Program
         if (o.Web != null) plan += $"\nMesh {o.Web.Mesh}³  |  field {o.Web.Field}³  |  " +
             $"{o.Web.Resolution} steps to a = 1  |  {(5L*o.Web.Mesh*o.Web.Mesh*o.Web.Mesh*4 + o.Web.Count*64L)/(1<<20)} MiB mesh and particle buffers";
         if (o.Web?.Galaxy is { } g)
-            plan += $"\nHalo {g.Halo} at step {g.SelectAt(o.Web.Resolution)}  |  {g.Tracers:N0} tracers at step {g.Birth(o.Web.Resolution)}" +
+            plan += $"\nHalo {g.Halo} at step {g.SelectAt(o.Web.Resolution)}  |  " +
+                (g.RotateHalo ? "Spin existing particles" : $"Add {g.Tracers:N0} tracers") + $" at step {g.Birth(o.Web.Resolution)}" +
                 $"  |  refinement {(g.Refine ? "4×" : "off")}" +
-                (t.LastStep <= g.Birth(o.Web.Resolution) ? "\nThis range ends before the disk becomes visible." : "");
+                (t.LastStep <= g.Birth(o.Web.Resolution) ? "\nThis range ends before rotation becomes visible." : "");
         if (request.DryRun)
         {
             Console.WriteLine(plan);
@@ -152,9 +153,10 @@ static class Program
                         $"Tracking at {pos} in unwrapped box coordinates at step {web.ExactStep:0.###}.");
                     selectedHalo = true;
                 }
-                if (!seeded && web.DiskActive)
+                if (!seeded && web.RotationActive)
                 {
-                    output.Report($"Disk initialized at step {galaxy.Birth(web.Settings.Resolution)}.");
+                    string action = galaxy.RotateHalo ? "Halo spin applied" : "Disk initialized";
+                    output.Report($"{action} at step {galaxy.Birth(web.Settings.Resolution)}.");
                     seeded = true;
                 }
             }

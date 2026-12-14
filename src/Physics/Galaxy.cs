@@ -6,13 +6,24 @@ namespace GravityCloud;
 sealed record GalaxySettings(int? BirthStep = null, int Halo = 1, float[]? Anchor = null,
     int Tracers = 196608, float DiskRadius = 5.2f, float Thickness = 0.045f,
     float Tilt = 14, float Azimuth = 55, float Spin = 1,
-    float WebLight = 0.035f, float DiskLight = 1, bool Refine = true, bool Follow = true)
+    float WebLight = 0.035f, float DiskLight = 1, bool Refine = true, bool Follow = true,
+    string RotationSource = "tracers")
 {
+    // Files written before the halo option have a galaxy object with no source.
+    // Keep those and explicit tracer options on the massless path.
+    public static GalaxySettings Defaults(IEnumerable<string> options) =>
+        new(RotationSource: options.Any(x => x is "--tracers" or "--disk-light" or "--disk-thickness" or "--web-light")
+            ? "tracers" : "halo");
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool RotateHalo => RotationSource == "halo";
+
     public int Birth(int resolution) => BirthStep ?? (int)Math.Round(706.0 * resolution / 512);
     public int SelectAt(int resolution) => Math.Max(0, Birth(resolution) - 96 * resolution / 512);
 
     public static bool IsOption(string key) => key is "--birth-step" or "--halo" or "--anchor" or "--tracers" or "--disk-radius" or "--disk-thickness"
-        or "--disk-tilt" or "--disk-azimuth" or "--disk-spin" or "--web-light" or "--disk-light" or "--refine" or "--follow";
+        or "--disk-tilt" or "--disk-azimuth" or "--disk-spin" or "--web-light" or "--disk-light" or "--refine" or "--follow"
+        or "--rotation-source";
 
     public GalaxySettings WithOption(string key, string value)
     {
@@ -21,6 +32,7 @@ sealed record GalaxySettings(int? BirthStep = null, int Halo = 1, float[]? Ancho
         return key switch
         {
             "--birth-step" => this with { BirthStep = int.Parse(value) },
+            "--rotation-source" => this with { RotationSource = value },
             "--halo" => this with { Halo = int.Parse(value) },
             "--anchor" => this with { Anchor = value.Split(',').Select(float.Parse).ToArray() },
             "--tracers" => this with { Tracers = int.Parse(value) },
@@ -39,8 +51,10 @@ sealed record GalaxySettings(int? BirthStep = null, int Halo = 1, float[]? Ancho
 
     public void Validate(int resolution)
     {
+        if (RotationSource is not ("halo" or "tracers"))
+            throw new ArgumentException("Choose halo or tracers for the rotation source.");
         if (Birth(resolution) <= 96 * resolution / 512 || Birth(resolution) > 10 * resolution)
-            throw new ArgumentException("Choose a disk birth step after the tracking interval and within ten reference epochs.");
+            throw new ArgumentException("Choose a rotation step after the tracking interval and within ten reference epochs.");
         if (Halo is < 1 or > 4 || Anchor != null && (Anchor.Length != 3 || Anchor.Any(v => !(v >= 0 && v <= 1))))
             throw new ArgumentException("Galaxy requires halo rank 1–4 and an optional [x,y,z] anchor in box coordinates.");
         if (Tracers is < 4096 or > 1048576 || !(DiskRadius is >= 1 and <= 9 && Thickness is >= 0.005f and <= 0.6f
@@ -134,32 +148,87 @@ static class Halo
         return c;
     }
 
-    public static Vector4[] Disk(WebSettings w, Vector3 center, ReadOnlySpan<Vector4> state)
+    const int Bins = 1024;
+    static (int[] Mass, Vector3 Velocity, float Gravity, float Epsilon) Profile(
+        WebSettings w, Vector3 center, ReadOnlySpan<Vector4> state)
     {
         var g = w.Galaxy!;
         float unit = w.Mesh / 128f;
         Vector3 velocity = default;
         int n = 0;
-        const int bins = 1024;
-        var mass = new int[bins+1];
+        var mass = new int[Bins+1];
         for (int i = 0; i < w.Count; i++)
         {
             float r = Wrap(state[i].AsVector3() - center, w.Mesh).Length();
-            if (r <= g.DiskRadius * unit) mass[(int)(bins * r / (g.DiskRadius * unit))]++;
+            if (r <= g.DiskRadius * unit) mass[(int)(Bins * r / (g.DiskRadius * unit))]++;
             if (r > .75f * unit) continue;
             velocity += state[w.Count+i].AsVector3();
             n++;
         }
         velocity /= Math.Max(1, n);
-        for (int i = 1; i <= bins; ++i) mass[i] += mass[i-1];
+        for (int i = 1; i <= Bins; ++i) mass[i] += mass[i-1];
+        float gravity = 1.5f * w.Mesh * w.Mesh * w.Mesh / (4 * MathF.PI * w.Count);
+        return (mass, velocity, gravity, g.Refine ? .25f : 1);
+    }
+
+    // One imposed velocity change on the existing matter. No new positions
+    // or masses. The taper leaves the exterior alone, including across seams.
+    public static void SpinHalo(WebSettings w, Vector3 center, Span<Vector4> state)
+    {
+        var g = w.Galaxy!;
+        if (g.Spin == 0) return;
+        var (mass, bulk, gravity, epsilon) = Profile(w, center, state);
+        float radius = g.DiskRadius * (w.Mesh / 128f);
+        var axis = g.Normal;
+        float strength = .97f * Math.Min(1, Math.Abs(g.Spin));
+        float turn = MathF.CopySign(Math.Max(1, Math.Abs(g.Spin)), g.Spin);
+        float Weight(float r)
+        {
+            float t = Math.Clamp(2 * (1 - r / radius), 0, 1);
+            return strength * t*t*(3-2*t);
+        }
+
+        double dx = 0, dy = 0, dz = 0, sum = 0;
+        var velocities = state[w.Count..];
+        for (int i = 0; i < w.Count; i++)
+        {
+            var p = Wrap(state[i].AsVector3() - center, w.Mesh);
+            float r = p.Length();
+            if (r >= radius) continue;
+            float weight = Weight(r);
+            // Circular frequency estimated from enclosed mass. Retain some
+            // dispersion and give off-plane matter a small settling velocity.
+            float omega = MathF.Sqrt(gravity * mass[(int)(Bins*r/radius)] /
+                MathF.Pow(r*r + epsilon*epsilon, 1.5f));
+            var target = bulk + turn * omega * Vector3.Cross(axis,p)
+                - .28f * omega * Vector3.Dot(axis,p) * axis;
+            var delta = weight * (target - velocities[i].AsVector3());
+            velocities[i] += new Vector4(delta, 0);
+            dx += delta.X; dy += delta.Y; dz += delta.Z;
+            sum += weight;
+        }
+        if (sum == 0) return;
+        // All particles have equal mass. Remove the net kick so the velocity
+        // adjustment adds angular momentum without accelerating the halo.
+        var correction = new Vector3((float)(dx/sum), (float)(dy/sum), (float)(dz/sum));
+        for (int i = 0; i < w.Count; i++)
+        {
+            float r = Wrap(state[i].AsVector3() - center, w.Mesh).Length();
+            if (r < radius) velocities[i] -= new Vector4(Weight(r) * correction, 0);
+        }
+    }
+
+    public static Vector4[] Disk(WebSettings w, Vector3 center, ReadOnlySpan<Vector4> state)
+    {
+        var g = w.Galaxy!;
+        float unit = w.Mesh / 128f;
+        var (mass, velocity, gravity, epsilon) = Profile(w,center,state);
         var random = new Random(w.Seed ^ 0x74696465);
         float Normal() => MathF.Sqrt(-2 * MathF.Log(1-random.NextSingle())) * MathF.Cos(MathF.Tau * random.NextSingle());
         var z = g.Normal;
         var a = Vector3.Normalize(Vector3.Cross(MathF.Abs(z.Y) < .99f ? Vector3.UnitY : Vector3.UnitX, z));
         var b = Vector3.Cross(z, a);
         var disk = new Vector4[2*g.Tracers];
-        float gravity = 1.5f * w.Mesh * w.Mesh * w.Mesh / (4 * MathF.PI * w.Count);
-        float epsilon = g.Refine ? .25f : 1;
         for (int i = 0; i < g.Tracers; i++)
         {
             // Exponential surface density has radial PDF proportional to r exp(-r/h).
@@ -168,7 +237,7 @@ static class Halo
             while (u is < .012f or > 1);
             float r = u * unit * g.DiskRadius;
             var (sin,cos) = MathF.SinCos(MathF.Tau * random.NextSingle());
-            float speed = MathF.Sqrt(gravity * mass[(int)(bins*u)] / MathF.Sqrt(r*r + epsilon*epsilon));
+            float speed = MathF.Sqrt(gravity * mass[(int)(Bins*u)] / MathF.Sqrt(r*r + epsilon*epsilon));
             var pos = center + r*(cos*a+sin*b) + Normal()*unit*g.Thickness*z;
             var v = velocity + g.Spin * speed * (cos*b-sin*a) + 1.3f*unit*new Vector3(Normal(),Normal(),Normal());
             float Periodic(float x) => x - w.Mesh * MathF.Floor(x/w.Mesh);

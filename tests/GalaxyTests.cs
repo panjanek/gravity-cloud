@@ -64,6 +64,41 @@ public class GalaxyTests
         Assert.Throws<ArgumentException>(() => Request(args.Split(' ')));
 
     [Test]
+    public void CameraTrackKeepsFractionalFramesContinuousAcrossSamplesAndResets()
+    {
+        var track = new HaloCameraTrack();
+        track.Reset(new(127, 0, 0));
+        track.Push(new(128, 1, 0));
+        track.Push(new(129, 1, 1));
+        var fractional = track.Sample(.9375f);
+        var end = track.Sample(1);
+        var incoming = end - track.Sample(.99f);
+        track.Push(new(130, 0, 0));
+        Assert.That(track.Sample(-.0625f), Is.EqualTo(fractional));
+        Assert.That(Vector3.Distance(track.Sample(0), end), Is.LessThan(2e-5f));
+        Assert.That(Vector3.Distance(track.Sample(.01f) - end, incoming), Is.LessThan(1e-4f));
+        track.Reset(new(5, 6, 7));
+        Assert.That(track.Sample(-.25f), Is.EqualTo(new Vector3(5, 6, 7)));
+        Assert.That(track.Sample(.5f), Is.EqualTo(new Vector3(5, 6, 7)));
+    }
+
+    [Test]
+    public void CameraTrackFollowsUnwrappedDriftAndRejectsOscillation()
+    {
+        var track = new HaloCameraTrack();
+        track.Reset(new(100, 0, 0));
+        for (int i = 1; i <= 80; i++)
+            track.Push(new(100 + i, i % 2 == 0 ? 1 : -1, 0));
+        for (int i = 0; i <= 10; i++)
+        {
+            float u = i * .1f;
+            var p = track.Sample(u);
+            Assert.That(p.X, Is.EqualTo(179 + u).Within(.001));
+            Assert.That(MathF.Abs(p.Y), Is.LessThan(.1f));
+        }
+    }
+
+    [Test]
     public void HaloFinderRespectsRankAndPeriodicBoundaries()
     {
         var points = Enumerable.Repeat(new Vector4(127.9f,10,10,0),100)
@@ -98,6 +133,88 @@ public class GalaxyTests
         }
         Assert.That(Momentum(a), Is.Positive);
         Assert.That(Momentum(b), Is.Negative);
+    }
+
+    [Test]
+    public void HaloModeDefaultsAndOlderTracerJobs()
+    {
+        Assert.That(Request().Options.Web!.Galaxy!.RotateHalo, Is.True);
+        Assert.That(Options.Parse(["--mode","galaxy","--disk-spin","-1"]).Web!.Galaxy!.RotateHalo, Is.True);
+        Assert.That(Request("--tracers","32768").Options.Web!.Galaxy!.RotateHalo, Is.False);
+        Assert.That(Request("--rotation-source","tracers").Options.Web!.Galaxy!.RotateHalo, Is.False);
+        Assert.That(Request("--rotation-source","halo","--tracers","32768").Options.Web!.Galaxy!.RotateHalo, Is.True);
+        var old = System.Text.Json.JsonSerializer.Deserialize<GalaxySettings>("""{"tracers":393216}""", RenderConfig.Json);
+        Assert.That(old!.RotateHalo, Is.False);
+        Assert.Throws<ArgumentException>(() => Request("--rotation-source","unknown"));
+    }
+
+    [TestCase(128)]
+    [TestCase(256)]
+    public void HaloSpinIsLocalPreservesMomentumAndDoesNotMoveParticles(int mesh)
+    {
+        const int n = 1024;
+        var settings = new WebSettings(n,42,Mesh:mesh,Galaxy:new(RotationSource:"halo",Tilt:0));
+        float unit = mesh / 128f;
+        var random = new Random(555);
+        var state = new Vector4[2*n];
+        for (int i = 0; i < n; i++)
+        {
+            // Asymmetric matter on both sides of the periodic seam plus a distant group.
+            state[i] = new(unit * (i < n-200 ? 126+4*random.NextSingle() : 65) % mesh,
+                unit * (3*random.NextSingle()),unit*random.NextSingle(), 2);
+            state[n+i] = new(1+random.NextSingle(), -.5f*random.NextSingle(), .6f, 0);
+        }
+        foreach (float spin in new float[] {1, -1, 0})
+        {
+            var next = state.ToArray();
+            Halo.SpinHalo(settings with {Galaxy=settings.Galaxy! with {Spin=spin}},Vector3.Zero,next);
+            Assert.That(next.AsSpan(0,n).SequenceEqual(state.AsSpan(0,n)), Is.True);
+            Assert.That(next.AsSpan(2*n-200).SequenceEqual(state.AsSpan(2*n-200)), Is.True);
+            if (spin == 0) Assert.That(next.AsSpan().SequenceEqual(state), Is.True);
+            Vector3 impulse = default;
+            float torque = 0, total = 0;
+            for (int i = 0; i < n; i++)
+            {
+                var delta = (next[n+i]-state[n+i]).AsVector3();
+                impulse += delta;
+                total += delta.Length();
+                torque += Vector3.Cross(Halo.Wrap(state[i].AsVector3(),mesh), delta).Z;
+            }
+            Assert.That(impulse.Length(), Is.LessThanOrEqualTo(1e-5f*total));
+            if (spin != 0) Assert.That(torque*spin, Is.Positive);
+        }
+    }
+
+    [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public unsafe void GpuGalaxyHaloChangesMotionOnlyAfterTheSpinStep()
+    {
+        Renderer.Check(SDL.SDL3.SDL_Init(SDL.SDL_InitFlags.SDL_INIT_VIDEO));
+        try
+        {
+            var o = Request("--rotation-source","halo","--steps-to-one","256","--birth-step","50",
+                "--n","262144","--layout","lattice","--size","320x180","--refine","off",
+                "--backend",Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto").Options;
+            using var renderer = new Renderer(null,o,offline:true);
+            using var web = renderer.CreateWeb(o.Web!);
+            Vector4[] Sample(int step)
+            {
+                web.AdvanceTo(step);
+                var data = new Vector4[web.Settings.Count];
+                web.ReadPositions(data);
+                return data;
+            }
+            var before = Sample(50);
+            Assert.That(web.RotationActive,Is.False);
+            var first = Sample(52);
+            Assert.That(web.RotationActive && !web.DiskActive, Is.True);
+            web.Rewind();
+            Assert.That(web.RotationActive,Is.False);
+            Assert.That(Sample(52).AsSpan().SequenceEqual(first),Is.True);
+            Assert.That(web.ChangeGalaxy(web.Settings.Galaxy! with { Spin = 0 }),Is.True);
+            Assert.That(Sample(50).AsSpan().SequenceEqual(before),Is.True);
+            Assert.That(Sample(52).AsSpan().SequenceEqual(first),Is.False);
+        }
+        finally { SDL.SDL3.SDL_Quit(); }
     }
 
     [Test]
