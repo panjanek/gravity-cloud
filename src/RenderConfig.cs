@@ -22,7 +22,7 @@ sealed record TimelineConfig(decimal Duration = 30, int Fps = 60,
     double? StartScale = null, double? EndScale = null, string? Progression = null,
     double? StartTime = null, double? EndTime = null, int? StartStep = null, int? EndStep = null);
 
-sealed record ImageConfig(int Width = 1920, int Height = 1080, float Exposure = 1,
+sealed record ImageConfig(int Width = 1920, int Height = 1080, float? Exposure = null,
     string? View = null, float? Radius = null, float? Slice = null, float? Depth = null,
     string? Color = null, float? ParticleSize = null, bool Hud = false,
     int Supersampling = 1, float MotionBlur = 0)

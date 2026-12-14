@@ -6,8 +6,8 @@ sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.Def
                           int Resolution = 512, bool Glass = true, int Mesh = WebSettings.DefaultMesh,
                           int Field = WebSettings.DefaultField)
 {
-    public const double DefaultContrast = 0.165;
-    public const int DefaultCount = 8_000_000, DefaultField = 128, DefaultMesh = 256;
+    public const double DefaultContrast = 0.060;
+    public const int DefaultCount = 8_000_000, DefaultField = 64, DefaultMesh = 128;
     public const int GlassMesh = 128;
     public static readonly int[] Meshes = [128, 256];
     public static readonly int[] Fields = [64, 128, 256];

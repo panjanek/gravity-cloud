@@ -29,7 +29,10 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     ConfigWindow panel = null!;
     Camera camera = new();
     int color = options.Color;
-    float exposure = options.Exposure, particleSize = options.ParticleSize;
+    float cloudExposure = options.Web == null ? options.Exposure : 1;
+    float webExposure = options.Web != null ? options.Exposure : Camera.DefaultWebExposure;
+    float exposure => web != null ? webExposure : cloudExposure;
+    float particleSize = options.ParticleSize;
     bool running = true, save, savePanel, fullscreen, restorePanel;
     byte dragging;
     string message = "";
@@ -299,7 +302,10 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             case Control.Fullscreen: ToggleFullscreen(); return;
             case Control.Capture: save = true; return;
             case Control.Export: ExportRender(); return;
-            case Control.Exposure: exposure = (float)value; return;
+            case Control.Exposure:
+                if (web != null) webExposure = (float)value;
+                else cloudExposure = (float)value;
+                return;
         }
         if (web != null) ChangeWeb(web, control, value);
         else ChangeCloud(playback!, control, value);

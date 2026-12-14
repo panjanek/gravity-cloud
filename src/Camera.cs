@@ -23,13 +23,15 @@ sealed class Camera
     public float ViewHeight => Distance / Focal;
     public float Slice { get; private set; } = 0.5f;
     public const float DefaultRadius = 0.8f;
+    public const WebView DefaultView = WebView.Fixed;
+    public const float DefaultDepth = 0.14f, DefaultWebExposure = 1.15f;
     public WebView View { get; private set; }
     public float Radius { get; set; } = DefaultRadius;
     Vector3 lockedNormal, planeOrigin;
     public Vector3 SliceNormal => View == WebView.Follow ? Forward : lockedNormal;
     public float PlaneOffset => View == WebView.Fixed ? Vector3.Dot(planeOrigin - Pivot, lockedNormal) : 0;
 
-    public static Camera Web(float slice = 0.5f, WebView view = WebView.Volume, float radius = DefaultRadius)
+    public static Camera Web(float slice = 0.5f, WebView view = DefaultView, float radius = DefaultRadius)
     {
         var camera = new Camera { Orthographic = true, View = view, Radius = radius };
         camera.ResetSlice();

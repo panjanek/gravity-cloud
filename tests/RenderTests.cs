@@ -22,9 +22,32 @@ public sealed class RenderTests
     RenderRequest Job(params string[] args) => RenderRequest.Parse(["render", "--out", Folder, ..args]);
 
     [Test]
+    public void WebDefaultsMatchViewerAndUseLinearFilamentInterval()
+    {
+        var job = Job("--mode", "web", "--duration", "1", "--fps", "3");
+        var web = job.Options.Web!;
+        Assert.That(web, Is.EqualTo(new WebSettings(8000000, 42, 0.060, 512, true, 128, 64)));
+        Assert.That(job.Config.Render.View, Is.EqualTo("fixed"));
+        Assert.That(job.Config.Render.Depth, Is.EqualTo(0.14f));
+        Assert.That(job.Config.Render.Exposure, Is.EqualTo(1.15f));
+        Assert.That(Job().Config.Render.Exposure, Is.EqualTo(1f));
+        var t = new Timeline(job);
+        Assert.That(web.Scale(t.FirstStep), Is.EqualTo(0.32).Within(1e-10));
+        Assert.That(web.Scale(t.Sample(1).Step), Is.EqualTo(0.71).Within(1e-10));
+        Assert.That(web.Scale(t.LastStep), Is.EqualTo(1.10).Within(1e-10));
+
+        File.WriteAllText(JobPath, """{"simulation":{"mode":"web"},"render":{"exposure":1,"view":"volume"}}""");
+        var custom = Job("--config", JobPath, "--end-step", "42");
+        Assert.That(custom.Config.Render.Exposure, Is.EqualTo(1f));
+        Assert.That(custom.Options.View, Is.EqualTo(WebView.Volume));
+        Assert.That(new Timeline(custom).LastStep, Is.EqualTo(42));
+    }
+
+    [Test]
     public void WebTimingUsesBothEndpointsAndFractionalFrames()
     {
-        var job = Job("--mode", "web", "--preview-frames", "1799,0,1,1");
+        var job = Job("--mode", "web", "--preview-frames", "1799,0,1,1", "--steps-to-one", "2048",
+            "--start-scale", "0.025", "--end-scale", "1", "--progression", "logarithmic");
         Assert.That(job.Preview, Is.EqualTo(new[] { 0,1,1799 }));
         var t = new Timeline(job);
         Assert.That(t.Count, Is.EqualTo(1800));
@@ -34,8 +57,8 @@ public sealed class RenderTests
 
         var linear = new Timeline(Job("--mode", "web", "--start-scale", "0.5",
             "--end-scale", "1.5", "--duration", "1", "--fps", "3", "--progression", "linear"));
-        Assert.That(linear.Sample(1).Step, Is.EqualTo(2048));
-        Assert.That(linear.Sample(2).Step, Is.GreaterThan(2048));
+        Assert.That(linear.Sample(1).Step, Is.EqualTo(512));
+        Assert.That(linear.Sample(2).Step, Is.GreaterThan(512));
         var still = new Timeline(Job("--mode", "web", "--start-scale", "1"));
         Assert.That(still.Sample(123).Step, Is.EqualTo(still.Sample(0).Step));
     }
@@ -199,7 +222,7 @@ public sealed class RenderTests
             Array.Fill(data, new Vector4(8,64,64,1), 0, n);
             Array.Fill(data, new Vector4(16/(float)web.Settings.StepSize,0,0,0), n, n);
             web.Initialize(data);
-            var cam = Camera.Web();
+            var cam = Camera.Web(view: WebView.Volume);
             cam.SetPose(new(1,0.5f,0.5f), Quaternion.Identity, cam.Distance, cam.ReferenceDistance);
             string path = Path.Combine(root,"seam.png");
             renderer.DrawWeb(web,0,cam,0.2f,1,path,rewindFraction:0.5f);

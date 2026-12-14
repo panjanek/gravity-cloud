@@ -26,7 +26,7 @@ The [Cosmic Web example](../examples/cosmic-web.json) generates a 30-second 4K s
 & $cli render --config examples/cosmic-web.json --resume
 ```
 
-The five preview PNGs use the same timeline and filenames as the full job. The last preview still requires all 2,048 physics steps. For a smaller test, choose a separate folder and reduce the resolution and frame count.
+The five preview PNGs use the same timeline and filenames as the full job. The last preview still requires the simulation to advance from the initial state through the end of the sequence. For a smaller test, choose a separate folder and reduce the resolution and frame count.
 
 ```powershell
 & $cli render --config examples/cosmic-web.json --size 1280x720 --duration 4 --fps 15 --steps-to-one 512 --out renders/test
@@ -68,12 +68,14 @@ The default is 30 seconds at 60 FPS. The frame count is duration times FPS, roun
 Choose one simulation range. Increasing video FPS adds output samples. Physics accuracy depends on the integration settings.
 
 - **Either mode** uses `--start-step` and `--end-step` (`timeline.startStep` and `endStep`). The start defaults to zero. A step range overrides the physical units in a JSON scene.
-- **Cosmic Web** uses `--start-scale 0.025 --end-scale 1` (`startScale`, `endScale`). The default `--progression logarithmic` spends equal time in equal intervals of ln(a). Choose `linear` to spend more time on late structure. The CLI defaults to 2,048 steps to a = 1. An export uses the viewer's integration resolution. Values above 1 continue expansion.
+- **Cosmic Web** defaults to `--start-scale 0.32 --end-scale 1.10 --progression linear` to show filaments forming. If you give only one scale, the other endpoint defaults to 0.025 for the start or 1 for the end. Use `--start-scale 0.025 --end-scale 1 --progression logarithmic` for uniform sampling in ln(a) from the initial state. The default integration resolution is 512 steps to a = 1. An export uses the viewer's integration resolution. Values above 1 continue expansion.
 - **Isolated cloud** uses `--start-time 0 --end-time 2` (`startTime`, `endTime`) in simulation units. `--dt` sets the integration step.
 
 The cloud interpolates the positions and velocities in consecutive snapshots. Cosmic Web uses the GPU's staggered velocity to undo a fraction of the last drift before computing periodic copies. Neither method changes subsequent gravity calculations.
 
 ### Camera
+
+The default Cosmic Web view is a fixed slice at 50% center, 14% thickness and 1.15× exposure. Keep camera turns small for this view. For a 90° orbit, use `--view volume` to keep the same region in view or `--view follow` to rotate the slice with the camera.
 
 Choose `static` (default), `orbit` (90° yaw), `zoom` (2×) or `fly-through` (move along the initial viewing direction). A CLI preset replaces the JSON keyframes. For a custom path, supply a JSON array under `camera.keyframes`.
 
@@ -120,7 +122,7 @@ Windows x64, Intel Arc 140T, Direct3D 12, .NET 10 Release. Each run rendered a 2
 
 ```powershell
 foreach ($size in '1920x1080','3840x2160') {
-    & $cli render --mode web --steps-to-one 512 --camera orbit --duration 1 --fps 20 --start-step 493 --end-step 512 --size $size --out "renders/bench-$size"
+    & $cli render --mode web --mesh 256 --field 128 --contrast 0.165 --view volume --exposure 1 --steps-to-one 512 --camera orbit --duration 1 --fps 20 --start-step 493 --end-step 512 --size $size --out "renders/bench-$size"
 }
 ```
 

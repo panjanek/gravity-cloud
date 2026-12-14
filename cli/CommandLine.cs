@@ -9,15 +9,16 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
         GravityCloud.Cli render [--config FILE] [options] --out DIRECTORY
         Command-line options override JSON. Paths are relative to the working directory.
           --mode cloud|web --n COUNT --seed 42 --backend auto|direct3d12|vulkan|metal
-          --duration 30 --fps 60 --size 1920x1080 --exposure 1 --hud
+          --duration 30 --fps 60 --size 1920x1080 --exposure N --hud
           --start-step N --end-step N        Fixed steps in either mode
           --camera static|orbit|zoom|fly-through  Or set camera.keyframes in JSON
           --interpolation smooth|linear
         Cosmic Web
-          --start-scale 0.025 --end-scale 1 --progression logarithmic|linear
-          --mesh 128|256 --field 64|128|256 --contrast 0.165 --layout glass|lattice
-          --steps-to-one 256|512|1024|2048  (default 2048)
-          --view volume|fixed|follow --radius 0.8 --slice 0.5 --depth 0.2
+          --start-scale 0.32 --end-scale 1.10 --progression linear|logarithmic
+          --mesh 128|256 --field 64|128|256 --contrast 0.060 --layout glass|lattice
+          --steps-to-one 256|512|1024|2048  (default 512)
+          --view fixed|volume|follow --radius 0.8 --slice 0.5 --depth 0.14
+          Defaults to mesh 128, field 64, fixed slice and exposure 1.15
         Isolated cloud
           --start-time 0 --end-time 2 --preset warm|rotating|cold
           --solver tree|direct --compute cpu|gpu --dt N --epsilon N --theta N --workers N
@@ -141,12 +142,20 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
             throw new ArgumentException("Choose a different output directory to avoid replacing the input config, or use --resume.");
 
         var options = ValidateScene(scene, image, job.Backend, output.Directory);
+        if (options.Web != null && time.StartStep == null && time.EndStep == null)
+        {
+            // Use the filament-rich interval for an unspecified range. Preserve
+            // the usual physical endpoints for one-sided scale overrides.
+            if (time.StartScale == null && time.EndScale == null)
+                time = time with { StartScale = 0.32, EndScale = 1.10 };
+            time = time with { Progression = time.Progression ?? "linear" };
+        }
         var view = Camera.Web(options.Slice, options.View, options.Radius);
         job = job with
         {
             Simulation = SceneConfig.From(options.Model, options.Web, options.UseGpu),
             Timeline = time,
-            Render = ImageConfig.From(image.Width, image.Height, image.Exposure, image.Hud,
+            Render = ImageConfig.From(image.Width, image.Height, options.Exposure, image.Hud,
                 options.Web == null ? new Camera() : view, options.Depth, options.Color, options.ParticleSize),
             Camera = camera, Output = output
         };
@@ -178,8 +187,8 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
             Add("--mesh", s.GravityMesh);
             Add("--field", s.InitialField);
             Add("--contrast", s.InitialContrast);
-            Add("--resolution", s.StepsToOne ?? 2048);
-            Add("--slice-mode", r.View ?? "volume");
+            Add("--resolution", s.StepsToOne);
+            Add("--slice-mode", r.View);
             Add("--radius", r.Radius);
             Add("--slice", r.Slice);
             Add("--depth", r.Depth);

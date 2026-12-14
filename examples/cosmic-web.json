@@ -5,30 +5,31 @@
     "seed": 42,
     "particles": 8000000,
     "layout": "glass",
-    "gravityMesh": 256,
-    "initialField": 128,
-    "initialContrast": 0.165,
-    "stepsToOne": 2048
+    "gravityMesh": 128,
+    "initialField": 64,
+    "initialContrast": 0.060,
+    "stepsToOne": 512
   },
   "timeline": {
     "duration": 30,
     "fps": 60,
-    "startScale": 0.025,
-    "endScale": 1,
-    "progression": "logarithmic"
+    "startScale": 0.32,
+    "endScale": 1.10,
+    "progression": "linear"
   },
   "render": {
     "width": 3840,
     "height": 2160,
-    "exposure": 1,
-    "view": "volume",
-    "radius": 0.8
+    "exposure": 1.15,
+    "view": "fixed",
+    "slice": 0.5,
+    "depth": 0.14
   },
   "camera": {
     "interpolation": "smooth",
     "keyframes": [
       { "time": 0, "yaw": 0, "zoom": 1 },
-      { "time": 30, "yaw": 75, "pitch": 20, "zoom": 1.6 }
+      { "time": 30, "yaw": 12, "pitch": 4, "zoom": 1.12 }
     ]
   },
   "output": { "directory": "renders/cosmic-web", "resume": true }

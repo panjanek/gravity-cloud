@@ -17,7 +17,12 @@ public class WebTests
         Assert.That(Options.Parse(["--mode", "web", "--n", "2097152", "--capture-steps", "0,512"]).Web!.Count,
             Is.EqualTo(2097152));
         Assert.That(web.Web!.Glass, Is.True);
-        Assert.That(web.View, Is.EqualTo(WebView.Volume));
+        Assert.That(web.View, Is.EqualTo(WebView.Fixed));
+        Assert.That(Camera.Web().View, Is.EqualTo(web.View));
+        Assert.That(web.Depth, Is.EqualTo(0.14f));
+        Assert.That(web.Exposure, Is.EqualTo(1.15f));
+        Assert.That(Options.Parse([]).Exposure, Is.EqualTo(1));
+        Assert.That(Options.Parse(["--mode", "web", "--radius", "0.7"]).View, Is.EqualTo(WebView.Volume));
         Assert.That(Options.Parse(["--mode", "web", "--depth", "0.3"]).View, Is.EqualTo(WebView.Fixed));
         var fine = Options.Parse(["--mode", "web", "--n", "8000000", "--mesh", "256", "--field", "256", "--slice-mode", "follow"]);
         Assert.That(fine.View, Is.EqualTo(WebView.Follow));

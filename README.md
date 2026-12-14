@@ -4,7 +4,7 @@ A desktop 3D gravity simulator with two modes. **Isolated cloud** uses a double-
 
 ![16,384 rotating particles at step 880](docs/rotating.png)
 
-![Cosmic Web at step 512 with 8,000,000 particles in Volume view](docs/cosmic-web.png)
+![Cosmic Web at step 512 with 8,000,000 particles in a fixed slice](docs/cosmic-web.png)
 
 ## Run
 
@@ -82,13 +82,13 @@ Color, apparent particle size and exposure affect only rendering. The camera rem
 Use the [web controls](docs/web-controls.png) to choose 262,144, 1,000,000, 2,097,152, 4,096,000 or **8,000,000 particles** (default). Choose a new seed with the shuffle button. Changing seed, count, initial field, contrast, layout, mesh or integration resolution restarts the simulation. The first glass preparation can take several seconds.
 
 - **Glass** is the default starting layout. The GPU relaxes a random sample once per particle count per session. **Lattice** restores the original regular layout for comparison. Both receive the same seeded displacement field.
-- **Initial field** sets the resolution of the starting density fluctuations. Try 64³ for broad filaments, **128³** (default) for more fine structure or 256³ for many small knots. The seed keeps the phases of shared waves aligned. Increasing **Initial contrast** (default 0.165) makes structures form sooner.
-- **Gravity mesh** sets the resolution of the forces throughout the run. The default **256³** resolves smaller knots. Choose 128³ for faster navigation, especially with 4,096,000 particles.
+- **Initial field** sets the resolution of the starting density fluctuations. The default **64³** favors broad filaments. Try 128³ for more branches or 256³ for many small knots. The seed keeps the phases of shared waves aligned. Increasing **Initial contrast** (default 0.060) makes structures form sooner.
+- **Gravity mesh** sets the resolution of the forces throughout the run. The default **128³** keeps the strands smooth. Choose 256³ to resolve smaller knots.
 - **Steps to a = 1** sets the integration resolution. Choose 256, 512 (default), 1024 or 2048 equal steps in ln(a) from a = 0.025 to 1. More steps give finer time resolution and take longer at the same playback speed.
 - **At a = 1** defaults to **Continue**. Choose **Pause** to stop at the gold marker. Press **Space** to continue beyond it. The clock reports the scale factor a and redshift z = 1/a − 1.
 - Drag **Expansion** and release to seek and pause. The timeline extends automatically. Earlier steps are reconstructed from the initial state and can take several seconds. **R** rewinds without moving the camera.
-- **Volume** is the default view. It samples periodic copies in a sphere with the same radius along all three axes. Adjust **Volume radius** (default 80% of one box width) to control how much structure overlaps. **Exposure** changes brightness. Blue traces diffuse material and gold highlights dense knots.
-- **Fixed** holds a slice in space as you orbit. It becomes a narrow strip at 90°. **Follow** turns the slice with the camera. Use **Slice center** and **Slice thickness** to explore individual layers. Changing view leaves the simulation running.
+- **Fixed** is the default view. It holds a slice in space at 50% center and 14% thickness to separate the filaments. It becomes a narrow strip at 90°. **Follow** turns the slice with the camera and samples new material. Changing view leaves the simulation running.
+- **Volume** samples periodic copies in a sphere with the same radius along all three axes. Adjust **Volume radius** (default 80% of one box width) to control how much structure overlaps. **Exposure** changes brightness and defaults to 1.15× for Cosmic Web and 1× for the isolated cloud. Blue traces diffuse material and gold highlights dense knots.
 - Left drag rotates about the pivot. Right or middle drag pans. The wheel zooms around the pointer. **Home** restores the starting orientation and center. The camera works while paused and throughout expansion.
 - Playback ranges from ⅛× to 4×. At 1× the solver takes at most one step per frame to avoid prolonged stutter after missed refreshes. The actual rate depends on display refresh, GPU and viewport size.
 

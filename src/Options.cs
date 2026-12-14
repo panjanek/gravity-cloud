@@ -22,8 +22,9 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         Gravity Cloud
           --mode cloud|web    Isolated cloud (default) or GPU Cosmic Web
           --mode web --n 262144|1000000|2097152|4096000|8000000 --mesh 128|256
-          --field 64|128|256 --contrast 0.165
-          --slice-mode volume|fixed|follow --radius 0.8 --slice 0.5 --depth 0.2
+          --field 64|128|256 --contrast 0.060    Defaults to mesh 128 and field 64
+          --slice-mode fixed|volume|follow --radius 0.8 --slice 0.5 --depth 0.14
+          Web defaults to a fixed slice and exposure 1.15
           --layout glass|lattice --resolution 256|512|1024|2048    Steps from a=0.025 to a=1
           --pause-at-one       Pause at a=1 instead of continuing automatically
           --fast    Use theta 0.8 for Warm and Spin, 0.3 for At rest
@@ -48,13 +49,13 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         string mode = "cloud";
         bool fast = false;
         string layout = "glass";
-        WebView view = WebView.Volume;
+        WebView view = Camera.DefaultView;
         float radius = Camera.DefaultRadius;
         int field = WebSettings.DefaultField;
         int resolution = 512, mesh = WebSettings.DefaultMesh;
         bool pauseAtOne = false;
         double contrast = WebSettings.DefaultContrast;
-        float slice = 0.5f, depth = 0.2f;
+        float slice = 0.5f, depth = Camera.DefaultDepth;
         int workers = Math.Max(Environment.ProcessorCount - 2, 1);
         string backend = "auto", preset = "warm", solver = "tree", output = "captures";
         int[] steps = [], compare = [];
@@ -134,8 +135,8 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 throw new ArgumentException("Choose --mesh 128 or 256 and --field 64, 128 or 256.");
             if (!(radius is >= 0.1f and <= 1.25f))
                 throw new ArgumentException("Choose a volume radius in the range 0.1–1.25.");
-            if (!args.Contains("--slice-mode") && !args.Contains("--radius") && (args.Contains("--slice") || args.Contains("--depth")))
-                view = WebView.Fixed;
+            if (!args.Contains("--slice-mode") && args.Contains("--radius")) view = WebView.Volume;
+            if (!args.Contains("--exposure")) exposure = Camera.DefaultWebExposure;
             web = new(count ?? WebSettings.DefaultCount, seed, contrast, resolution, layout == "glass", mesh, field);
             if (!WebSettings.Counts.Contains(web.Count) || !(contrast is >= 0.025 and <= 0.2)
                 || !(slice is >= 0 and <= 1) || !(depth is >= 0.02f and <= 1))
