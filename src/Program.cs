@@ -56,7 +56,7 @@ static unsafe class Program
         int action = 0;
         foreach (int target in o.Steps)
         {
-            web.AdvanceTo(target, cacheDensity: camera.View == WebView.Shell && camera.Shell.Emphasis > 0);
+            web.AdvanceTo(target, cacheDensity: web.NeedsDensity(camera));
             while (action < o.Actions.Length && o.Actions[action].Step <= target)
                 camera.Apply(o.Actions[action++], (float)o.Width / o.Height, []);
             SaveWeb(renderer, o.Output, $"step-{target:D6}", web, camera, o.Depth, o.Exposure, o.Hud);
@@ -75,7 +75,7 @@ static unsafe class Program
             logScaleFactor = web.Settings.LogScale(web.ExactStep),
             scaleFactor = double.IsFinite(web.Settings.Scale(web.ExactStep)) ? web.Settings.Scale(web.ExactStep) : (double?)null,
             redshift = web.Settings.Redshift(web.ExactStep),
-            camera, depth, exposure, renderer.Backend, size.Width, size.Height, hud = caption };
+            camera, depth, exposure, web.Appearance, renderer.Backend, size.Width, size.Height, hud = caption };
         File.WriteAllText(prefix + ".json", JsonSerializer.Serialize(meta, Options.Json));
         Console.WriteLine($"{prefix}.png   step {web.Step}   a={web.Settings.ScaleLabel(web.Step)}");
     }

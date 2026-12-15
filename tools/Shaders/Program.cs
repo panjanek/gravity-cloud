@@ -57,6 +57,7 @@ unsafe class Program
             {
                 Compile("web.gather.comp", "#define gather main\n" + sourceText);
                 Compile("web.galaxy.comp", "#define OFFLINE 1\n#define GALAXY 1\n#define shade main\n" + sourceText);
+                Compile("web.adaptive.comp", "#define ADAPTIVE 1\n#define shade main\n" + sourceText);
                 foreach (string kernel in new[] { "deposit", "forwardFFT", "inverseFFT", "gradient", "advance" })
                 {
                     Compile($"local32.{kernel}.comp", $"#define LOCAL 1\n#define REDUCED 32\n#define REDUCED_LOG 5\n#define {kernel} main\n" + sourceText);

@@ -7,6 +7,28 @@ namespace GravityCloud.Tests;
 
 public class WebTests
 {
+    [TestCase(16_000_000)]
+    [TestCase(32_000_000)]
+    public void LargeCountsRequireGlass(int n)
+    {
+        var args = new[] { "--mode", "galaxy", "--n", n.ToString() };
+        Assert.That(Options.Parse(args).Web!.Count, Is.EqualTo(n));
+        Assert.Throws<ArgumentException>(() => Options.Parse([..args, "--layout", "lattice"]));
+    }
+
+    [TestCase(64*64*64+1)]
+    [TestCase(64*64*64-1)]
+    public void GlassFillsExactlyTheRequestedNumberOfParticles(int n)
+    {
+        var glass = Enumerable.Repeat(new Vector3(.41f, .32f, .63f), n).ToArray();
+        var bodies = WebSeed.Bodies(new WebSettings(n, 42), glass);
+        Assert.That(bodies.Length, Is.EqualTo(2*n));
+        Assert.That(bodies[n-1], Is.EqualTo(bodies[0]));
+        Assert.That(bodies[n-1].W, Is.EqualTo(1));
+        Assert.That(bodies[^1], Is.EqualTo(bodies[n]));
+        Assert.That(bodies[^1], Is.Not.EqualTo(Vector4.Zero));
+    }
+
     [Test]
     public void WebOptionsSeparateTheTwoSimulations()
     {

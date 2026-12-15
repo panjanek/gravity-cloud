@@ -26,33 +26,50 @@ kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RW
 {
     do
     {
-        if (gl_GlobalInvocationID.x >= Uniforms.count)
+        uint _59 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        if (_59 >= Uniforms.count)
         {
             break;
         }
-        uint3 _63 = uint3(floor(particles._m0[gl_GlobalInvocationID.x].xyz));
-        float3 _64 = fract(particles._m0[gl_GlobalInvocationID.x].xyz);
-        float3 _65 = float3(1.0) - _64;
-        float _66 = _65.x;
-        float _67 = _65.y;
-        float _68 = _66 * _67;
-        float _69 = _65.z;
-        uint3 _71 = _63 & uint3(127u);
-        float _84 = _64.x;
-        float _85 = _84 * _67;
-        uint3 _88 = (_63 + uint3(1u, 0u, 0u)) & uint3(127u);
-        float _102 = _64.y;
-        float _103 = _66 * _102;
-        uint3 _106 = (_63 + uint3(0u, 1u, 0u)) & uint3(127u);
-        float _120 = _84 * _102;
-        uint3 _123 = (_63 + uint3(1u, 1u, 0u)) & uint3(127u);
-        float _137 = _64.z;
-        uint3 _140 = (_63 + uint3(0u, 0u, 1u)) & uint3(127u);
-        uint3 _156 = (_63 + uint3(1u, 0u, 1u)) & uint3(127u);
-        float _169 = ((((((_68 * _69) * float(field._m0[2u * (_71.x + (128u * (_71.y + (128u * _71.z))))])) + ((_85 * _69) * float(field._m0[2u * (_88.x + (128u * (_88.y + (128u * _88.z))))]))) + ((_103 * _69) * float(field._m0[2u * (_106.x + (128u * (_106.y + (128u * _106.z))))]))) + ((_120 * _69) * float(field._m0[2u * (_123.x + (128u * (_123.y + (128u * _123.z))))]))) + ((_68 * _137) * float(field._m0[2u * (_140.x + (128u * (_140.y + (128u * _140.z))))]))) + ((_85 * _137) * float(field._m0[2u * (_156.x + (128u * (_156.y + (128u * _156.z))))]));
-        uint3 _172 = (_63 + uint3(0u, 1u, 1u)) & uint3(127u);
-        uint3 _188 = (_63 + uint3(1u)) & uint3(127u);
-        ((device float*)&particles._m0[gl_GlobalInvocationID.x])[3] = ((_169 + ((_103 * _137) * float(field._m0[2u * (_172.x + (128u * (_172.y + (128u * _172.z))))]))) + ((_120 * _137) * float(field._m0[2u * (_188.x + (128u * (_188.y + (128u * _188.z))))]))) * (2097152.0 / (float(Uniforms.count) * float(uint((Uniforms.count >= 4194304u) ? 512 : 1024))));
+        uint3 _69 = uint3(floor(particles._m0[_59].xyz));
+        float3 _70 = fract(particles._m0[_59].xyz);
+        float3 _71 = float3(1.0) - _70;
+        float _72 = _71.x;
+        float _73 = _71.y;
+        float _74 = _72 * _73;
+        float _75 = _71.z;
+        uint3 _77 = _69 & uint3(127u);
+        float _90 = _70.x;
+        float _91 = _90 * _73;
+        uint3 _94 = (_69 + uint3(1u, 0u, 0u)) & uint3(127u);
+        float _108 = _70.y;
+        float _109 = _72 * _108;
+        uint3 _112 = (_69 + uint3(0u, 1u, 0u)) & uint3(127u);
+        float _126 = _90 * _108;
+        uint3 _129 = (_69 + uint3(1u, 1u, 0u)) & uint3(127u);
+        float _143 = _70.z;
+        uint3 _146 = (_69 + uint3(0u, 0u, 1u)) & uint3(127u);
+        uint3 _162 = (_69 + uint3(1u, 0u, 1u)) & uint3(127u);
+        float _175 = ((((((_74 * _75) * float(field._m0[2u * (_77.x + (128u * (_77.y + (128u * _77.z))))])) + ((_91 * _75) * float(field._m0[2u * (_94.x + (128u * (_94.y + (128u * _94.z))))]))) + ((_109 * _75) * float(field._m0[2u * (_112.x + (128u * (_112.y + (128u * _112.z))))]))) + ((_126 * _75) * float(field._m0[2u * (_129.x + (128u * (_129.y + (128u * _129.z))))]))) + ((_74 * _143) * float(field._m0[2u * (_146.x + (128u * (_146.y + (128u * _146.z))))]))) + ((_91 * _143) * float(field._m0[2u * (_162.x + (128u * (_162.y + (128u * _162.z))))]));
+        uint3 _178 = (_69 + uint3(0u, 1u, 1u)) & uint3(127u);
+        uint3 _194 = (_69 + uint3(1u)) & uint3(127u);
+        uint _220;
+        do
+        {
+            if (Uniforms.count > 16000000u)
+            {
+                _220 = 128u;
+                break;
+            }
+            if (Uniforms.count > 8000000u)
+            {
+                _220 = 256u;
+                break;
+            }
+            _220 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            break;
+        } while(false);
+        ((device float*)&particles._m0[_59])[3] = ((_175 + ((_109 * _143) * float(field._m0[2u * (_178.x + (128u * (_178.y + (128u * _178.z))))]))) + ((_126 * _143) * float(field._m0[2u * (_194.x + (128u * (_194.y + (128u * _194.z))))]))) * (2097152.0 / (float(Uniforms.count) * float(_220)));
         break;
     } while(false);
 }

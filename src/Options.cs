@@ -7,7 +7,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
     int Color, float Exposure, int[] Steps, CameraAction[] Actions, string Output, int Benchmark,
     double? ThetaOverride, double? StepOverride, float ParticleSize, bool Fullscreen,
     bool UseGpu, int ProfileSteps, int[] CompareSteps, WebSettings? Web, float Slice, float Depth, bool Fast,
-    bool PauseAtOne, WebView View, float Radius, ShellSettings Shell)
+    bool PauseAtOne, WebView View, float Radius, ShellSettings Shell, WebAppearance Appearance)
 {
     public Camera WebCamera()
     {
@@ -33,7 +33,9 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
           --anchor X,Y,Z    Optional halo search center in box widths
           --disk-radius 5.2 --disk-thickness 0.045 --disk-tilt 14 --disk-azimuth 55
           --disk-spin 1 --disk-light 1 --web-light 0.035
-          --mode web --n 262144|1000000|2097152|4096000|8000000 --mesh 128|256
+          --mode web --n 262144|1000000|2097152|4096000|8000000|16000000|32000000 --mesh 128|256
+          --palette classic|adaptive|density|velocity|violet (live default classic)
+          --sharpness 0.5 --glow 0.5 --temporal-smoothing 0   Range 0 to 1
           --field 64|128|256 --contrast 0.060    Defaults to mesh 128 and field 64
           --slice-mode fixed|volume|follow|shell --radius 0.8 --slice 0.5 --depth 0.14
           --shell-radius 0.836 --shell-thickness 0.08332 --filament-emphasis 1
@@ -66,6 +68,8 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         float radius = Camera.DefaultRadius;
         var shell = ShellSettings.Default;
         bool shellOptions = false;
+        var look = WebAppearance.Live;
+        bool styleOptions = false;
         int field = WebSettings.DefaultField;
         int resolution = 512, mesh = WebSettings.DefaultMesh;
         bool pauseAtOne = false;
@@ -101,6 +105,10 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 case "--field": field = int.Parse(Next()); break;
                 case "--radius": radius = float.Parse(Next()); break;
                 case "--shell-radius": shell = shell with { Radius = float.Parse(Next()) }; shellOptions = true; break;
+                case "--palette": look = look with { Palette = WebAppearance.Parse(Next()) }; styleOptions = true; break;
+                case "--sharpness": look = look with { Sharpness = float.Parse(Next()) }; styleOptions = true; break;
+                case "--glow": look = look with { Glow = float.Parse(Next()) }; styleOptions = true; break;
+                case "--temporal-smoothing": look = look with { TemporalSmoothing = float.Parse(Next()) }; styleOptions = true; break;
                 case "--shell-thickness": shell = shell with { Thickness = float.Parse(Next()) }; shellOptions = true; break;
                 case "--filament-emphasis": shell = shell with { Emphasis = float.Parse(Next()) }; shellOptions = true; break;
                 case "--slice-mode": view = Next() switch
@@ -178,18 +186,28 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
             if (view == WebView.Shell && args.Contains("--radius"))
                 throw new ArgumentException("Use --shell-radius for Shell. The --radius option controls Volume.");
             shell.Validate();
+            if (args.Contains("--sharpness") || args.Contains("--glow"))
+            {
+                if (!args.Contains("--palette")) look = look with { Palette = WebPalette.Adaptive };
+                if (look.Palette == WebPalette.Classic)
+                    throw new ArgumentException("Sharpness and glow require a non-classic palette.");
+            }
+            if (!(look.Sharpness is >= 0 and <= 1 && look.Glow is >= 0 and <= 1 && look.TemporalSmoothing is >= 0 and <= 1))
+                throw new ArgumentException("Sharpness, glow and temporal smoothing must be between 0 and 1.");
             if (!args.Contains("--exposure")) exposure = Camera.DefaultWebExposure;
             web = new(count ?? WebSettings.DefaultCount, seed, contrast, resolution, layout == "glass", mesh, field, galaxy);
             if (!WebSettings.Counts.Contains(web.Count) || !(contrast is >= 0.025 and <= 0.2)
                 || !(slice is >= 0 and <= 1) || !(depth is >= 0.02f and <= 1))
                 throw new ArgumentException($"Web requires a particle count from [{string.Join(", ", WebSettings.Counts)}], contrast 0.025–0.2, slice 0–1 and depth 0.02–1.");
+            if (!web.Glass && !WebSettings.LatticeCounts.Contains(web.Count))
+                throw new ArgumentException("Use glass for 16M and 32M. A lattice requires a cubic particle count.");
             if (compare.Length > 0
                 || solver != "tree" || (args.Contains("--compute") && compute != "gpu") || theta != null || fast || dt != null)
                 throw new ArgumentException("Web uses GPU mesh gravity. Use --resolution to set the expansion step.");
         }
         else if (mode != "cloud") throw new ArgumentException("Choose --mode cloud, web or galaxy.");
         else if (args.Contains("--layout") || args.Contains("--resolution") || args.Contains("--mesh")
-            || args.Contains("--slice-mode") || args.Contains("--radius") || args.Contains("--field") || shellOptions || pauseAtOne)
+            || args.Contains("--slice-mode") || args.Contains("--radius") || args.Contains("--field") || shellOptions || pauseAtOne || styleOptions)
             throw new ArgumentException("Web initialization and expansion options require --mode web or galaxy.");
         if (fast && (theta != null || solver != "tree")) throw new ArgumentException("Use --fast with tree gravity and no --theta override.");
         // Keep a separate small cloud ready when the initial mode is web.
@@ -213,7 +231,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
         return new(new(n, seed, preset, solver, opening, epsilon, step, workers),
             w, h, backend, hud ?? steps.Length == 0, paused, color, exposure,
             steps, actions.OrderBy(a => a.Step).ToArray(), output, benchmark, theta, dt, particleSize, fullscreen,
-            compute == "gpu", profile, compare, web, slice, depth, fast, pauseAtOne, view, radius, shell);
+            compute == "gpu", profile, compare, web, slice, depth, fast, pauseAtOne, view, radius, shell, look);
     }
 
     public static double DefaultStep(string preset) => preset == "cold" ? 1.0/2048 : 1.0/512;

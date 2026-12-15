@@ -59,9 +59,41 @@ Options on the command line override JSON regardless of order. All relative path
 | Image | `--size 1920x1080`, `--exposure`, `--hud`, `--no-hud` | `render.width`, `height`, `exposure`, `hud` |
 | Web view | `--view volume\|fixed\|follow\|shell`, `--radius`, `--slice`, `--depth` | `render.view`, `radius`, `slice`, `depth` |
 | Shell | `--shell-radius`, `--shell-thickness`, `--filament-emphasis` | `render.shellRadius`, `shellThickness`, `filamentEmphasis` |
+| Web and Galaxy appearance | `--palette`, `--sharpness`, `--glow`, `--temporal-smoothing` | `render.palette`, `sharpness`, `glow`, `temporalSmoothing` |
 | Cloud appearance | `--color`, `--particle-size` | `render.color`, `particleSize` |
 | Camera | `--camera`, `--interpolation`, `--orbit-degrees` | `camera.preset`, `interpolation`, `orbitDegrees`, optional `keyframes` |
 | Destination | `--out`, `--resume` | `output.directory`, `resume` |
+
+### Web and Galaxy appearance
+
+The CLI uses **Adaptive** for Web and Galaxy jobs that omit the palette. The live viewer starts with **Classic** for speed. Use **Style** to change the look without restarting. Exporting with **E** records the selected palette explicitly. Use a new output folder when switching between old and new builds.
+
+| Palette | Image |
+|---|---|
+| `adaptive` | Local 3D density warms bright knots. Line-of-sight motion separates the two sides of rotating halos. |
+| `density` | Blue for diffuse material through coral and gold for dense knots. |
+| `velocity` | Approaching matter shifts toward cyan, receding matter toward coral. The hue follows the camera axis and includes bulk motion. |
+| `violet` | Projected brightness maps to violet, peach and gold. |
+| `classic` | Original blue and gold projection with broad spatial filtering. |
+
+These are illustrative colors. The simulation tracks collisionless matter and does not model gas temperature. At the imposed halo spin, Adaptive eases the velocity tint down and back up inside the halo over three expansion steps at the default resolution. This prevents a one-frame color jump. Velocity always shows the instantaneous motion.
+
+Non-classic palettes mix subpixel points, a 3×3 fine layer, a 13×13 diffuse layer and a wider glow. Use **Sharpness** (`0–1`, default `0.5`) to control point detail and **Diffuse glow** (`0–1`, default `0.5`) for soft light. Classic keeps its original spatial filter and does not accept those two controls.
+
+**Frame blend** (`temporalSmoothing`, `0–1`, default `0`) works with all five palettes. At 1, each image averages the current and previous unfiltered frames. At 0, there is no blending. The first frame always stands alone. Preview and resume render the preceding frame when needed without saving it. The HUD is drawn after blending. This filter is independent of the reserved `motionBlur` setting.
+
+Glass supports 16M and 32M particles. Lattice uses perfect cubes through 8M. The [Retribution example](../examples/retribution-32m-720p.json) uses 32M particles with the 128³ gravity mesh, 64³ initial field, local gravity refinement and a continuous orbit. To preview the same seven timestamps at 720p, then render the remaining frames, run
+
+```sh
+dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --preview-frames 150,905,1590,1985,2662,3290,4550
+dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --resume
+```
+
+Add music separately in FFmpeg. This example uses a local copy of Retribution by Mehul Choudhary. The 4,770 PNGs and audio stay outside the repository.
+
+```sh
+ffmpeg -n -framerate 30 -i renders/retribution-32m-adaptive-720p/frame-%06d.png -i "retribution-by-mehul-choudhary.mp3" -map 0:v:0 -map 1:a:0 -t 159 -vf "format=gbrp,fade=t=in:s=0:n=20,fade=t=out:s=4734:n=35,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" -c:v libx264 -preset medium -crf 13 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -af "aresample=48000,volume=-6.5dB,afade=t=out:st=157.8:d=1.2" -c:a aac -b:a 320k -movflags +faststart -metadata comment="Music by Mehul Choudhary - Retribution" renders/retribution.mp4
+```
 
 ### Timing
 
@@ -157,4 +189,4 @@ foreach ($size in '1920x1080','3840x2160') {
 }
 ```
 
-The offline web shader scales its two density filters with the output height through 4K. The cloud scales sprites proportionally. Both use a lossless PNG row filter and low compression level for throughput. Frame size depends on how much structure is visible. The 4K sample average would give about 10.6 GB for 1,800 similar frames. Reserve extra space for variations and the encoded video.
+These measurements used Classic, which scales its two density filters with the output height through 4K. Adaptive keeps point detail at pixel scale. The cloud scales sprites proportionally. All use a lossless PNG row filter and low compression level for throughput. Frame size depends on how much structure is visible. The 4K sample average would give about 10.6 GB for 1,800 similar frames. Reserve extra space for variations and the encoded video.

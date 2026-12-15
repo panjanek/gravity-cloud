@@ -35,23 +35,48 @@ sealed record TimelineConfig(decimal Duration = 30, int Fps = 60,
     }
 }
 
+// Numeric values match style.x in web.comp.hlsl.
+enum WebPalette { Classic, Adaptive, Density, Velocity, Violet }
+
+readonly record struct WebAppearance(WebPalette Palette, float Sharpness = .5f,
+    float Glow = .5f, float TemporalSmoothing = 0)
+{
+    public static readonly WebAppearance Live = new(WebPalette.Classic);
+    public static readonly WebAppearance Movie = new(WebPalette.Adaptive);
+    public string Name => Palette.ToString().ToLowerInvariant();
+    public static WebPalette Parse(string name) => name switch
+    {
+        "classic" => WebPalette.Classic, "adaptive" => WebPalette.Adaptive,
+        "density" => WebPalette.Density, "velocity" => WebPalette.Velocity,
+        "violet" => WebPalette.Violet,
+        _ => throw new ArgumentException("Choose classic, adaptive, density, velocity or violet.")
+    };
+}
+
 sealed record ImageConfig(int Width = 1920, int Height = 1080, float? Exposure = null,
     string? View = null, float? Radius = null, float? Slice = null, float? Depth = null,
     string? Color = null, float? ParticleSize = null, bool Hud = false,
     int Supersampling = 1, float MotionBlur = 0,
-    float? ShellRadius = null, float? ShellThickness = null, float? FilamentEmphasis = null)
+    float? ShellRadius = null, float? ShellThickness = null, float? FilamentEmphasis = null,
+    string? Palette = null, float? Sharpness = null, float? Glow = null, float? TemporalSmoothing = null)
 {
     public static ImageConfig From(int width, int height, float exposure, bool hud, Camera camera,
-        float depth, int color, float particleSize)
+        float depth, int color, float particleSize, WebAppearance? appearance = null)
     {
         if (!camera.Orthographic)
             return new(width, height, exposure, Color: Options.Colors[color], ParticleSize: particleSize, Hud: hud);
+        var look = appearance ?? WebAppearance.Live;
+        var image = new ImageConfig(width, height, exposure, camera.View.ToString().ToLowerInvariant(),
+            Slice: camera.Slice, Hud: hud, Palette: look.Name, TemporalSmoothing: look.TemporalSmoothing,
+            Sharpness: look.Palette == WebPalette.Classic ? null : look.Sharpness,
+            Glow: look.Palette == WebPalette.Classic ? null : look.Glow);
         if (camera.View == WebView.Shell)
-            return new(width, height, exposure, "shell", Slice: camera.Slice, Hud: hud,
-                ShellRadius: camera.Shell.Radius, ShellThickness: camera.Shell.Thickness,
-                FilamentEmphasis: camera.Shell.Emphasis);
-        return new(width, height, exposure, camera.View.ToString().ToLowerInvariant(), camera.Radius,
-            camera.Slice, depth, Hud: hud);
+            return image with
+            {
+                ShellRadius = camera.Shell.Radius, ShellThickness = camera.Shell.Thickness,
+                FilamentEmphasis = camera.Shell.Emphasis
+            };
+        return image with { Radius = camera.Radius, Depth = depth };
     }
 }
 

@@ -174,8 +174,10 @@ partial class ConfigWindow
         Rule(212);
         if (web)
         {
-            Button(Control.Restart, 24, 224, 100, 32);
-            Text("Restart", 74, 245, 14, Ink, true, SKTextAlign.Center);
+            Button(Control.Restart, 24, 224, 80, 32);
+            Text("Restart", 64, 245, 14, Ink, true, SKTextAlign.Center);
+            Button(Control.Appearance, 112, 224, 82, 32, active: appearance);
+            Text(appearance ? "Back" : "Style", 153, 245, 14, Accent, true, SKTextAlign.Center);
         }
         else Text("Restart with", 24, 245, 15, Ink, true);
         Text($"Seed {seed}", 323, 245, 13, Muted, false, SKTextAlign.Right);
@@ -185,6 +187,11 @@ partial class ConfigWindow
         {
             int preset = s.Model.Preset switch { "cold" => 1, "rotating" => 2, _ => 0 };
             Choices(Control.Preset, 24, 266, ["1  Warm", "2  At rest", "3  Spin"], preset);
+        }
+        else if (appearance)
+        {
+            Text("Appearance", 24, 288, 18, Ink, true);
+            Right("GPU rendering", 288, Muted);
         }
         else if (s.Web?.Galaxy != null)
             Choices(Control.GalaxyTab, 24, 265, ["Halo & camera", "Rotation"], galaxyTab);
@@ -204,7 +211,7 @@ partial class ConfigWindow
             Text(label, 24, baseline, 15, Ink);
             Right(value, baseline, Accent, 15);
             bool compact = web && id != Control.Progress;
-            bool shellRow = s.View == WebView.Shell && id is Control.ShellRadius or Control.ShellThickness
+            bool shellRow = !appearance && s.View == WebView.Shell && id is Control.ShellRadius or Control.ShellThickness
                 or Control.FilamentEmphasis or Control.Exposure;
             float left = !compact ? 24 : shellRow ? 169 : 153;
             float length = (compact ? 303 : 372) - left;
@@ -233,7 +240,48 @@ partial class ConfigWindow
             c.DrawCircle(x, y, 3, paint);
         }
 
-        if (s.Web is { Galaxy: { } g } galaxy)
+        if (web && appearance)
+        {
+            var look = s.Appearance;
+            void Palette(WebPalette palette, string label, uint[] colors)
+            {
+                bool active = look.Palette == palette;
+                float y = 357 + (int)palette * 40;
+                Button(Control.Palette, 24, y, 348, 34, (int)palette, active);
+                Text(label, 37, y+22, 14, active ? Accent : Ink, active);
+                for (int i = 0; i < colors.Length; i++)
+                {
+                    Fill(new SKColor(0xff000000 | colors[i]));
+                    c.DrawRect(199 + i*22, y+11, 22, 12, paint);
+                }
+                if (active) Icon(Check, 351, y+17, 18, Accent);
+            }
+            Palette(WebPalette.Classic, "Classic", [0x142951,0x2357a0,0x699eda,0xb7bdca,0xffdb8a,0xfffdec]);
+            Palette(WebPalette.Adaptive, "Adaptive", [0x183f84,0x2a88c3,0x49cde4,0xb05276,0xf9825e,0xffd999]);
+            Palette(WebPalette.Density, "Density", [0x183f84,0x49cde4,0x8be4ee,0x5c2f66,0xffb16b,0xfff6df]);
+            Palette(WebPalette.Velocity, "Velocity", [0x2a88c3,0x49cde4,0xc3faf8,0xfff6df,0xffb16b,0xf9825e]);
+            Palette(WebPalette.Violet, "Violet & gold", [0x304791,0x6259ac,0xbc75bd,0xfba193,0xffce84,0xffe6be]);
+            Text(look.Palette switch
+            {
+                WebPalette.Classic => "Original broad filter and blue-gold colors",
+                WebPalette.Adaptive => "Density and motion tint the bright strands.",
+                WebPalette.Density => "Dense knots turn warm inside the blue web.",
+                WebPalette.Velocity => "Cyan approaches the camera. Coral recedes.",
+                _ => "Bright regions fade from violet to gold."
+            }, 24, 574, 14, Muted);
+            if (look.Palette != WebPalette.Classic)
+            {
+                Slider(Control.Sharpness, 604, "Sharpness", $"{100*look.Sharpness:0}%", new(look.Sharpness,0,1,100,true));
+                Slider(Control.Glow, 638, "Diffuse glow", $"{100*look.Glow:0}%", new(look.Glow,0,1,100,true));
+            }
+            Slider(Control.TemporalSmoothing, 672, "Frame blend", $"{100*look.TemporalSmoothing:0}%", new(look.TemporalSmoothing,0,1,100,true));
+            Slider(Control.Exposure, 706, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure,-5,5,100));
+            Button(Control.ResetStyle, 24, 722, 168, 34);
+            Text("Movie defaults", 108, 744, 14, Accent, true, SKTextAlign.Center);
+            Button(Control.Appearance, 202, 722, 170, 34, primary:true);
+            Text("Done", 287, 744, 14, Dark, true, SKTextAlign.Center);
+        }
+        else if (s.Web is { Galaxy: { } g } galaxy)
         {
             double Edit(Control id, double value) => pressed.Id == id ? preview ?? value : value;
             referenceStep = g.Birth(galaxy.Resolution);
@@ -331,15 +379,7 @@ partial class ConfigWindow
                 Slider(Control.Exposure, 717, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure, -5, 5, 100));
                 Rule(733);
                 Text($"GPU  ·  {settings.Mesh}³ mesh", 24, 757, 13, Muted);
-                SKColor[] ramp = [new(10, 21, 46), new(26, 54, 105), new(52, 110, 178), new(107, 163, 209),
-                    new(205, 198, 180), new(255, 216, 145), new(255, 251, 237)];
-                Text("Low", 168, 757, 12, Muted);
-                for (int i = 0; i < ramp.Length; i++)
-                {
-                    Fill(ramp[i]);
-                    c.DrawRect(200 + 19*i, 748, 19, 8, paint);
-                }
-                Right("High", 757, Muted, 12);
+                Right($"{s.Appearance.Palette}  ·  C to change", 757, Muted, 13);
             }
             else
             {
@@ -377,6 +417,12 @@ partial class ConfigWindow
         string hint = (pressed.Id != Control.None ? pressed.Id : hover.Id != Control.None ? hover.Id : focus.Id) switch
         {
             Control.Count or Control.CountOption => "Changing particle count restarts this preset.",
+            Control.Appearance => "Change the palette and filtering without restarting.",
+            Control.Palette => "Choose a palette or press C to cycle.",
+            Control.Sharpness => "Increase to reveal more individual particles.",
+            Control.Glow => "Light from the surrounding diffuse material.",
+            Control.TemporalSmoothing => "Blend with the previous frame to reduce shimmer.",
+            Control.ResetStyle => "Adaptive, 50% detail and glow, no smoothing.",
             Control.Contrast => "Release to restart with this fluctuation strength.",
             Control.Progress when s.Web?.Galaxy != null => "Release to seek. Gold marks the spin step.",
             Control.Progress => "Release to seek. The gold tick marks a = 1.",
@@ -427,7 +473,8 @@ partial class ConfigWindow
 
         if (!menu)
         {
-            counts = web ? WebSettings.Counts : tree ? [1024, 2048, 4096, 8192, 16384, 32768, 65536, 98304, 131072, 196608, 262144]
+            counts = web ? (s.Web!.Glass ? WebSettings.Counts : WebSettings.LatticeCounts)
+                : tree ? [1024, 2048, 4096, 8192, 16384, 32768, 65536, 98304, 131072, 196608, 262144]
                 : [128, 256, 512, 1024, 2048, 4096, 8192];
             selected = Math.Max(0, Array.IndexOf(counts, count));
             return;

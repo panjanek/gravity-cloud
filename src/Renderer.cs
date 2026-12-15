@@ -28,7 +28,9 @@ unsafe sealed class Renderer : IDisposable
     public GpuWalk Compute => walk ??= new GpuWalk(Backend);
     // A relaxed particle load is independent of the cosmological perturbations.
     readonly Dictionary<int, Vector3[]> glass = [];
-    public WebMesh CreateWeb(WebSettings settings) => new(gpu, format, settings, glass, offline);
+    public WebAppearance Appearance { get; set; }
+    public WebMesh CreateWeb(WebSettings settings, Action<int>? glassProgress = null) =>
+        new(gpu, format, settings, glass, offline, glassProgress) { Appearance = Appearance };
     public void WaitIdle() => Check(SDL_WaitForGPUIdle(gpu));
     public string Backend { get; }
 
@@ -50,6 +52,7 @@ unsafe sealed class Renderer : IDisposable
     {
         this.window = window;
         this.offline = offline;
+        Appearance = options.Appearance;
         var formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL;
         gpu = Need(options.Backend == "auto" ? SDL_CreateGPUDevice(formats, false, (byte*)null)
                                             : SDL_CreateGPUDevice(formats, false, options.Backend));
@@ -222,14 +225,14 @@ unsafe sealed class Renderer : IDisposable
     public (uint Width, uint Height) DrawWeb(WebMesh web, int steps, Camera camera, float depth, float exposure,
                                              string? png = null, bool caption = false, float rewindFraction = 0)
     {
-        if (web.Settings.Galaxy != null && steps > 0)
+        if (steps > 0 && (web.Settings.Galaxy != null || steps > web.BatchSize))
         {
-            web.AdvanceTo(checked((int)web.Step + steps));
+            web.AdvanceTo(checked((int)web.Step + steps), cacheDensity: web.NeedsDensity(camera));
             steps = 0;
         }
         var cmd = StartFrame(out var swap);
         if (cmd == null) return default;
-        web.Advance(cmd, steps, camera.View == WebView.Shell && camera.Shell.Emphasis > 0);
+        web.Advance(cmd, steps, web.NeedsDensity(camera));
         web.Project(cmd, output, width, height, camera, depth, exposure, rewindFraction);
         return Present(cmd, swap, png, caption ? c => Caption.Web(c, (int)width, (int)height, web, rewindFraction) : null);
     }

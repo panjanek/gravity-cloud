@@ -124,7 +124,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
         panel.Refresh(new(model, state.Stats, Paused, fullscreen, playback?.Tree?.Accelerator != null, Speed, color,
             particleSize, exposure, fps, rate, now < messageUntil ? message : "",
             web?.Settings, web?.Step ?? 0, camera.Slice, depth, webClock.Target, webClock.PauseAtOne, camera.View, camera.Radius,
-            camera.Shell), now);
+            camera.Shell, renderer.Appearance), now);
 
     void DrawWeb(WebMesh mesh, double now)
     {
@@ -267,6 +267,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 Change(Control.Capture);
                 break;
             case Key.SDLK_C when web == null: Change(Control.Color, (color + 1) % 3); break;
+            case Key.SDLK_C: Change(Control.Palette, ((int)renderer.Appearance.Palette + 1) % Enum.GetValues<WebPalette>().Length); break;
             case Key.SDLK_MINUS:
             case Key.SDLK_EQUALS:
                 Change(Control.Exposure, Math.Clamp(exposure * (key.key == Key.SDLK_MINUS ? 0.8f : 1.25f), 0.01f, 64));
@@ -330,7 +331,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             {
                 Simulation = SceneConfig.From(model, web?.Settings, playback?.Tree?.Accelerator != null),
                 Timeline = TimelineConfig.ForExport(CurrentStep, web?.ExactStep),
-                Render = ImageConfig.From(w, h, exposure, false, camera, depth, color, particleSize),
+                Render = ImageConfig.From(w, h, exposure, false, camera, depth, color, particleSize, renderer.Appearance),
                 Camera = CameraConfig.From(camera),
                 Output = new(Path.GetFullPath(Path.Combine(options.Output, name)))
             };
@@ -379,6 +380,20 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
 
     void ChangeWeb(WebMesh mesh, Control control, double value)
     {
+        if (control is Control.Palette or Control.Sharpness or Control.Glow or Control.TemporalSmoothing or Control.ResetStyle)
+        {
+            var look = mesh.Appearance;
+            renderer.Appearance = mesh.Appearance = control switch
+            {
+                Control.Palette => look with { Palette = (WebPalette)(int)value },
+                Control.Sharpness => look with { Sharpness = (float)value },
+                Control.Glow => look with { Glow = (float)value },
+                Control.TemporalSmoothing => look with { TemporalSmoothing = (float)value },
+                _ => WebAppearance.Movie
+            };
+            if (control == Control.Palette) Notify($"{mesh.Appearance.Palette} palette");
+            return;
+        }
         if (webSettings.Galaxy is { } g)
         {
             if (control == Control.SeekDisk)
@@ -438,6 +453,11 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 webClock.Seek((long)value);
                 break;
             case Control.Layout:
+                if (value != 0 && !WebSettings.LatticeCounts.Contains(webSettings.Count))
+                {
+                    Notify("Choose 8M or fewer particles for a lattice.");
+                    return;
+                }
                 if (webSettings.Glass != (value == 0)) StartWeb(webSettings with { Glass = value == 0 });
                 break;
             case Control.Resolution:
@@ -510,13 +530,14 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
     void StartWeb(WebSettings settings)
     {
         WebMesh next;
-        try { next = renderer.CreateWeb(settings); }
+        try { next = renderer.CreateWeb(settings, percent => panel.GlassProgress(percent)); }
         catch (InvalidOperationException e) when (playback != null || web != null)
         {
             Console.Error.WriteLine(e);
             Notify("Unable to start GPU particle mesh.");
             return;
         }
+        finally { panel.GlassProgress(null); }
         bool switchMode = (web?.Settings.Galaxy != null) != (settings.Galaxy != null);
         if (web == null)
         {

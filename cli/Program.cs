@@ -48,7 +48,10 @@ static class Program
             $"{selected:N0} of {t.Count:N0} frames  |  steps {t.FirstStep:0.####} to {t.LastStep:0.####}  |  " +
             $"{raw * selected / (1L<<30):0.00} GiB uncompressed (PNG sizes vary)\nOutput  {o.Output}";
         if (o.Web != null) plan += $"\nMesh {o.Web.Mesh}³  |  field {o.Web.Field}³  |  " +
-            $"{o.Web.Resolution} steps to a = 1  |  {(5L*o.Web.Mesh*o.Web.Mesh*o.Web.Mesh*4 + o.Web.Count*64L)/(1<<20)} MiB mesh and particle buffers";
+            $"{o.Web.Resolution} steps to a = 1  |  {(5L*o.Web.Mesh*o.Web.Mesh*o.Web.Mesh*4 + o.Web.Count*64L)/(1<<20)} MiB mesh and particle buffers" +
+            $"\nPalette {o.Appearance.Name}" + (o.Appearance.Palette == WebPalette.Classic ? "" :
+                $"  |  sharpness {o.Appearance.Sharpness}  |  glow {o.Appearance.Glow}") +
+            $"  |  temporal smoothing {o.Appearance.TemporalSmoothing}";
         if (o.Web?.Galaxy is { } g)
             plan += $"\nHalo {g.Halo} at step {g.SelectAt(o.Web.Resolution)}  |  " +
                 (g.RotateHalo ? "Spin existing particles" : $"Add {g.Tracers:N0} tracers") + $" at step {g.Birth(o.Web.Resolution)}" +
@@ -87,6 +90,19 @@ static class Program
         finally { SDL_Quit(); }
     }
 
+    // History stores the raw previous color, never a filtered result. One
+    // extra draw after a gap reproduces a continuous render exactly.
+    internal static IEnumerable<(int Index, bool Save)> Samples(IEnumerable<int> indices, bool smooth)
+    {
+        int previous = -1;
+        foreach (int i in indices)
+        {
+            if (smooth && i > previous + 1) yield return (i - 1, false);
+            yield return (i, true);
+            previous = i;
+        }
+    }
+
     static void Render(RenderRequest request, Renderer renderer, Timeline timeline, CameraPath path,
         Sequence output, Stopwatch clock, CancellationToken cancel)
     {
@@ -111,7 +127,11 @@ static class Program
         if (remaining == 0) { output.Report("All selected frames are complete."); return; }
 
         output.Report("Preparing initial conditions...");
-        using var web = o.Web == null ? null : renderer.CreateWeb(o.Web);
+        using var web = o.Web == null ? null : renderer.CreateWeb(o.Web, percent =>
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (o.Web.Count > 8_000_000 && percent % 10 == 0) output.Report($"Preparing glass  |  {percent}%");
+        });
         var cloud = web == null ? new Simulation(o.Model, o.UseGpu ? renderer.Compute : null) : null;
         var current = new Snapshot(cloud?.Model.N ?? 0);
         var previous = new Snapshot(current.Bodies.Length);
@@ -132,10 +152,11 @@ static class Program
             output.Report($"Advancing simulation to frame {frame:D6}  |  step {currentStep}/{target}  |  {elapsed:F1} s elapsed");
             lastUpdate = elapsed;
         }
-        foreach (int i in missing ?? indices)
+        foreach (var (i, save) in Samples(missing ?? indices, o.Appearance.TemporalSmoothing > 0))
         {
             cancel.ThrowIfCancellationRequested();
             var (time, step) = timeline.Sample(i);
+            float exposure = path.Apply(time);
             int next = (int)Math.Ceiling(step);
             float rewind = (float)(next - step);
             if (web?.Settings.Galaxy is { } galaxy)
@@ -165,7 +186,11 @@ static class Program
                 while (web.Step < next)
                 {
                     int target = (int)Math.Min(next, web.Step + 8);
-                    web.AdvanceTo(target, cancel, cacheDensity: target == next && o.View == WebView.Shell);
+                    // Shell emphasis can be animated from zero between two
+                    // samples of the same step. Keep that step's density valid
+                    // regardless of which sample is rendered first.
+                    bool density = o.View == WebView.Shell || web.NeedsDensity(path.Camera);
+                    web.AdvanceTo(target, cancel, cacheDensity: target == next && density);
                     Advancing(i, web.Step, next);
                 }
             }
@@ -180,8 +205,12 @@ static class Program
                 }
                 current.Fill(cloud);
             }
-            float exposure = path.Apply(time);
             cancel.ThrowIfCancellationRequested();
+            if (!save)
+            {
+                renderer.DrawWeb(web!, 0, path.Camera, o.Depth, exposure, rewindFraction: rewind);
+                continue;
+            }
             output.Write(i, file =>
             {
                 if (web != null) renderer.DrawWeb(web, 0, path.Camera, o.Depth, exposure, file, o.Hud, rewind);

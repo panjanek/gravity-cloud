@@ -274,7 +274,7 @@ unsafe sealed partial class WebMesh
     {
         var p = web;
         p.Count = (uint)Galaxy.Tracers;
-        p.Axis = 1; // second histogram
+        p.Axis = web.Style.X == 0 ? 1u : 3u; // separate from velocity and density
         if (camera.View == WebView.Shell && Galaxy.Follow)
         {
             p.Center = new(camera.Pivot, .23f);

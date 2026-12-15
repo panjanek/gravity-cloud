@@ -21,6 +21,34 @@ public sealed class RenderTests
 
     RenderRequest Job(params string[] args) => RenderRequest.Parse(["render", "--out", Folder, ..args]);
 
+    [TestCase("web")]
+    [TestCase("galaxy")]
+    public void WebAppearanceRoundTripsAndSupportsCommandLineOverrides(string mode)
+    {
+        Assert.That(Job("--mode",mode).Options.Appearance, Is.EqualTo(WebAppearance.Movie));
+        Assert.That(Options.Parse(["--mode",mode]).Appearance, Is.EqualTo(WebAppearance.Live));
+        var job = Job("--mode",mode, "--palette","density","--glow","0.1",
+            "--sharpness","0.76","--temporal-smoothing","0.25");
+        Assert.That(job.Options.Appearance, Is.EqualTo(new WebAppearance(WebPalette.Density,.76f,.1f,.25f)));
+        File.WriteAllText(JobPath, job.Config.Serialize());
+        var copy = Job("--config",JobPath,"--palette","velocity","--glow","0.4");
+        Assert.That(copy.Options.Appearance, Is.EqualTo(job.Options.Appearance with { Palette = WebPalette.Velocity, Glow = .4f }));
+        var classic = Job("--config",JobPath,"--palette","classic");
+        Assert.That(classic.Config.Render.Sharpness, Is.Null);
+        Assert.That(classic.Config.Render.Glow, Is.Null);
+        Assert.That(classic.Config.Render.TemporalSmoothing, Is.EqualTo(.25f));
+    }
+
+    [Test]
+    public void TemporalSmoothingOnlyWarmsUpTheFrameImmediatelyBeforeAGap()
+    {
+        var indices = new[] {0, 1, 4, 5, 9};
+        Assert.That(Cli.Program.Samples(indices, true), Is.EqualTo(new[] {
+            (0,true), (1,true), (3,false), (4,true), (5,true), (8,false), (9,true) }));
+        Assert.That(Cli.Program.Samples([6], true), Is.EqualTo(new[] {(5,false), (6,true)}));
+        Assert.That(Cli.Program.Samples(indices, false), Is.EqualTo(indices.Select(i => (i,true))));
+    }
+
     [Test]
     public void WebDefaultsMatchViewerAndUseLinearFilamentInterval()
     {
@@ -181,6 +209,12 @@ public sealed class RenderTests
         Assert.That(Job("--config", JobPath, "--view", "fixed").Options.View, Is.EqualTo(WebView.Fixed));
     }
 
+    [TestCase("--palette adaptive")]
+    [TestCase("--mode web --palette unknown")]
+    [TestCase("--mode web --sharpness NaN")]
+    [TestCase("--mode galaxy --glow 1.01")]
+    [TestCase("--mode galaxy --palette classic --sharpness 0.3")]
+    [TestCase("--mode web --temporal-smoothing -0.01")]
     [TestCase("--mode web --view shell --shell-radius NaN")]
     [TestCase("--mode web --shell-radius 1.26")]
     [TestCase("--mode web --shell-thickness 0")]
@@ -250,14 +284,16 @@ public sealed class RenderTests
     [TestCase("cloud", null)]
     [TestCase("web", "fixed")]
     [TestCase("web", "shell")]
+    [TestCase("web", "shell", "1")]
     [NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
-    public void GpuRenderReplayReproducesFractionalSamples(string mode, string? view)
+    public void GpuRenderReplayReproducesFractionalSamples(string mode, string? view, string? smoothing = null)
     {
         string[] scene = view != null
             ? ["--n","262144","--mesh","128","--field","64","--layout","lattice","--steps-to-one","256","--view",view]
             : ["--n","1024","--dt","0.01"];
         string[] args = ["--mode",mode, ..scene, "--size","345x233", "--duration","1","--fps","7",
             "--end-step","3","--backend",Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto"];
+        if (smoothing != null) args = [..args,"--temporal-smoothing",smoothing];
         Cli.Program.Run(Job(args), default);
         string file = Path.Combine(Folder,"frame-000003.png");
         using var original = SkiaSharp.SKBitmap.Decode(file);
@@ -277,6 +313,46 @@ public sealed class RenderTests
         // by one quantization level. Web histogram accumulation uses integers.
         Assert.That(Difference(file), Is.LessThanOrEqualTo(tolerance));
         Assert.That(Directory.GetFiles(Folder, "*.png"), Has.Length.EqualTo(7));
+    }
+
+    [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public unsafe void GpuRenderAppearanceAndTemporalHistoryAreIndependentOfDynamics()
+    {
+        var job = Job("--mode","web","--n","262144","--layout","lattice","--view","shell",
+            "--size","345x233","--backend",Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto");
+        Renderer.Check(SDL.SDL3.SDL_Init(SDL.SDL_InitFlags.SDL_INIT_VIDEO));
+        try
+        {
+            using var renderer = new Renderer(null, job.Options, offline:true);
+            using var web = renderer.CreateWeb(job.Options.Web!);
+            var camera = job.Options.WebCamera();
+            string path = Path.Combine(root,"look.png");
+            byte[] Frame(WebAppearance look, float exposure)
+            {
+                web.Appearance = look;
+                renderer.DrawWeb(web,0,camera,.2f,exposure,path);
+                using var image = SkiaSharp.SKBitmap.Decode(path);
+                return image.Bytes;
+            }
+            var movie = WebAppearance.Movie;
+            var dark = Frame(movie,.25f);
+            foreach (var palette in Enum.GetValues<WebPalette>().Except([WebPalette.Adaptive]))
+                Assert.That(Frame(new(palette),.25f).SequenceEqual(dark), Is.False, palette.ToString());
+            Assert.That(Frame(movie with { Sharpness = 1 },.25f).SequenceEqual(dark), Is.False);
+            Assert.That(Frame(movie with { Glow = 0 },.25f).SequenceEqual(dark), Is.False);
+            var bright = Frame(movie,3);
+            var blend = movie with { TemporalSmoothing = 1 };
+            Assert.That(Frame(blend,.25f).SequenceEqual(dark), Is.True);
+            var mixed = Frame(blend,3);
+            int maxError = 0;
+            for (int i = 0; i < mixed.Length; i++)
+                maxError = Math.Max(maxError, Math.Abs(2*mixed[i] - bright[i] - dark[i]));
+            Assert.That(maxError, Is.LessThanOrEqualTo(2));
+            Assert.That(web.Step, Is.Zero);
+            web.Rewind();
+            Assert.That(Frame(blend,.25f).SequenceEqual(dark), Is.True);
+        }
+        finally { SDL.SDL3.SDL_Quit(); }
     }
 
     [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]

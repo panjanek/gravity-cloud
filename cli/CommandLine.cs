@@ -14,6 +14,9 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
           --camera static|orbit|zoom|fly-through  Or set camera.keyframes in JSON
           --interpolation smooth|linear --orbit-degrees N  Constant yaw over the whole movie
         Cosmic Web
+          --n up to 32000000 (16M and 32M require glass)
+          --palette adaptive|classic|density|velocity|violet (default adaptive)
+          --sharpness 0.5 --glow 0.5 --temporal-smoothing 0   Range 0 to 1
           --start-scale 0.32 --end-scale 1.10 --progression linear|logarithmic
           --mesh 128|256 --field 64|128|256 --contrast 0.060 --layout glass|lattice
           --steps-to-one 256|512|1024|2048  (default 512)
@@ -68,6 +71,8 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
         if (job.Version != 1) throw new ArgumentException("Expected render config version 1.");
         var scene = job.Simulation;
         var image = job.Render;
+        if (flags.GetValueOrDefault("--palette") == "classic")
+            image = image with { Sharpness = null, Glow = null };
         var camera = job.Camera;
         if (flags.ContainsKey("--camera")) camera = camera with { Keyframes = null, OrbitDegrees = null };
         var output = job.Output;
@@ -129,6 +134,10 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
                     image = image with { Width = int.Parse(size[0]), Height = int.Parse(size[1]) };
                     break;
                 case "--exposure": image = image with { Exposure = float.Parse(v) }; break;
+                case "--palette": image = image with { Palette = v }; break;
+                case "--sharpness": image = image with { Sharpness = float.Parse(v) }; break;
+                case "--glow": image = image with { Glow = float.Parse(v) }; break;
+                case "--temporal-smoothing": image = image with { TemporalSmoothing = float.Parse(v) }; break;
                 case "--view": case "--slice-mode": image = image with { View = v }; break;
                 case "--radius": image = image with { Radius = float.Parse(v) }; break;
                 case "--shell-radius": image = image with { ShellRadius = float.Parse(v) }; break;
@@ -184,7 +193,7 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
             Simulation = SceneConfig.From(options.Model, options.Web, options.UseGpu),
             Timeline = time,
             Render = ImageConfig.From(image.Width, image.Height, options.Exposure, image.Hud,
-                options.Web == null ? new Camera() : view, options.Depth, options.Color, options.ParticleSize),
+                options.Web == null ? new Camera() : view, options.Depth, options.Color, options.ParticleSize, options.Appearance),
             Camera = camera, Output = output
         };
         return new(job, options, dryRun, overwrite, preview);
@@ -205,6 +214,10 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
         Add("--seed", s.Seed);
         Add("--n", s.Particles);
         Add("--exposure", r.Exposure);
+        Add("--palette", r.Palette ?? (s.Mode is "web" or "galaxy" ? WebAppearance.Movie.Name : null));
+        Add("--sharpness", r.Sharpness);
+        Add("--glow", r.Glow);
+        Add("--temporal-smoothing", r.TemporalSmoothing);
         args.Add(r.Hud ? "--hud" : "--no-hud");
         if (s.Mode is "web" or "galaxy")
         {

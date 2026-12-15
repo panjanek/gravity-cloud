@@ -29,15 +29,24 @@ cbuffer Uniforms : register(b0, space2) {
 #ifdef project
     float4 layer; // xyz from projection pivot to visibility center, w = histogram gain
 #else
-    float4 sampling; // x = transition to disk filter, y = its radius
+    float4 sampling; // x = transition to disk filter, y = its radius, w = tracers visible
+#endif
+    float4 style; // WebPalette, sharpness, glow, previous-frame weight
+    float4 forward; // viewing direction, w = inverse spin radius in mesh cells
+#ifdef project
+    float4 spin; // halo center in mesh cells and velocity tint suppression
 #endif
 #else
     float4 meshOffset; // xyz in cells, w = +1 for gravity or -1 for glass
 #endif
 };
-// At eight million particles 1024 units per body would overflow even the
-// total-mass normalization. Keep a fully collapsed cell within uint range.
-uint massUnits() { return count >= 4194304 ? 512 : 1024; }
+// Even if all particles land in one cell, mass stays below 2^32.
+uint massUnits() {
+    if (count > 16000000) return 128;
+    if (count > 8000000) return 256;
+    return count >= 4194304 ? 512 : 1024;
+}
+uint particleIndex(uint2 id) { return id.x + id.y * (32768 * 128); }
 #if defined(project) || defined(shade)
 // Keep one particle's contribution within the existing fixed-point budget
 // even at the peak of a thin shell. Restore the units before filtering.
@@ -72,7 +81,8 @@ void gather(uint i:SV_DispatchThreadID) {
     field[4*i+3]=p.w;
 }
 [numthreads(128,1,1)]
-void deposit(uint i : SV_DispatchThreadID) {
+void deposit(uint2 id : SV_DispatchThreadID) {
+    uint i = particleIndex(id);
     if(i>=count) return;
     float3 x=particles[i].xyz+meshOffset.xyz;
 #ifdef LOCAL
@@ -98,7 +108,8 @@ void deposit(uint i : SV_DispatchThreadID) {
 // Sample the deposited 3D mass before the FFT overwrites it. Only the
 // position's spare component changes. A paused camera can reuse this value.
 [numthreads(128,1,1)]
-void sampleDensity(uint i : SV_DispatchThreadID) {
+void sampleDensity(uint2 id : SV_DispatchThreadID) {
+    uint i = particleIndex(id);
     if(i>=count) return;
     float3 x=particles[i].xyz;
     uint3 base=(uint3)floor(x);
@@ -207,7 +218,8 @@ void gradient(uint2 id:SV_DispatchThreadID){
     field[4*S+i]=asuint(g.z);
 }
 [numthreads(128,1,1)]
-void advance(uint i:SV_DispatchThreadID){
+void advance(uint2 id:SV_DispatchThreadID){
+    uint i = particleIndex(id);
     if(i>=count)return;
     float3 x=particles[i].xyz;
 #ifdef LOCAL
@@ -244,7 +256,8 @@ void advance(uint i:SV_DispatchThreadID){
 // Project all periodic copies in the view volume. The axis-aligned bounds
 // avoid testing 27 copies per particle and keep the slice seamless on orbit.
 [numthreads(128,1,1)]
-void project(uint i : SV_DispatchThreadID) {
+void project(uint2 id : SV_DispatchThreadID) {
+    uint i = particleIndex(id);
     if (i >= count) return;
     float glow = 1;
     if (shell.w > 0) {
@@ -305,7 +318,23 @@ void project(uint i : SV_DispatchThreadID) {
                 // Reassociation before the integer conversion can shift a bin
                 // by one between the first draw and a later replay on D3D12.
                 precise float contribution = massUnits()*w.x*w.y*weightZ;
-                InterlockedAdd(field[p.x + width*(p.y + axis*height)], uint(round(contribution)));
+                uint amount = uint(round(contribution));
+                if (amount == 0) continue;
+                uint at = p.x + width*(p.y + axis*height);
+                InterlockedAdd(field[at], amount);
+                if (style.x > 0 && axis == 0) {
+                    // Store bounded light-weighted velocity and log density.
+                    float speed = dot(particles[count+i].xyz, forward.xyz);
+                    float shift = speed/(abs(speed)+6.0);
+                    if (spin.w > 0) {
+                        float3 d = particles[i].xyz - spin.xyz;
+                        d -= M * round(d / M);
+                        shift *= 1 - spin.w * (1-smoothstep(.8,1.1,length(d)*forward.w));
+                    }
+                    float rho = log2(1+max(0,particles[i].w));
+                    InterlockedAdd(field[at+width*height], uint(round(amount*(.5+.5*shift))));
+                    InterlockedAdd(field[at+2*width*height], uint(round(amount*saturate(rho/12))));
+                }
             }
         }
     }
@@ -313,6 +342,134 @@ void project(uint i : SV_DispatchThreadID) {
 #else
 RWTexture2D<float4> screen : register(u0, space1);
 StructuredBuffer<uint> histogram : register(t0, space0);
+RWStructuredBuffer<uint> history : register(u1, space1);
+void writePixel(uint2 xy, float3 rgb) {
+    rgb = saturate(rgb);
+    if (style.w != 0) {
+        uint at = xy.x + width*xy.y;
+        uint3 c = uint3(round(rgb*255));
+        if (style.w > 0) {
+            uint prev = history[at];
+            float3 past = float3(prev & 255,(prev >> 8) & 255,prev >> 16)/255;
+            rgb = lerp(rgb,past,style.w);
+        }
+        history[at] = c.x | (c.y << 8) | (c.z << 16);
+    }
+    screen[xy] = float4(rgb,1);
+}
+#ifdef ADAPTIVE
+// Separable 3x3 fine layer, 13x13 triangular diffuse layer and its
+// 21x21 box-filtered glow. The composed glow has radius 16. Keep all
+// intermediates in the workgroup, including the two tint channels.
+groupshared float light[48][48];
+groupshared float2 tint[28][28];
+groupshared float4 diffuseRows[28][16];
+groupshared float glowRows[48][16];
+
+float glowWeight(int x) {
+    // Convolution of two seven-wide boxes and a 21-wide box.
+    static const float weights[17] = {49,49,49,49,49,48,46,43,39,34,28,21,15,10,6,3,1};
+    return weights[abs(x)] / 1029.0;
+}
+float3 ramp(float x, float a, float b, uint lo, uint hi) {
+    uint3 shift = uint3(16, 8, 0);
+    return lerp(float3((lo >> shift) & 255), float3((hi >> shift) & 255), saturate((x-a)/(b-a))) / 255.0;
+}
+float3 ice(float x) {
+    if (x < .27) return ramp(x,0,.27,0x01040c,0x061536);
+    if (x < .8) return ramp(x,.27,.8,0x061536,0x183f84);
+    if (x < 1.6) return ramp(x,.8,1.6,0x183f84,0x2a88c3);
+    if (x < 2.6) return ramp(x,1.6,2.6,0x2a88c3,0x49cde4);
+    if (x < 4.1) return ramp(x,2.6,4.1,0x49cde4,0x8be4ee);
+    if (x < 6.2) return ramp(x,4.1,6.2,0x8be4ee,0xc3faf8);
+    return ramp(x,6.2,8.8,0xc3faf8,0xfcffff);
+}
+float3 fire(float x) {
+    if (x < .28) return ramp(x,0,.28,0x030312,0x211336);
+    if (x < .8) return ramp(x,.28,.8,0x211336,0x5c2f66);
+    if (x < 1.6) return ramp(x,.8,1.6,0x5c2f66,0xb05276);
+    if (x < 2.6) return ramp(x,1.6,2.6,0xb05276,0xf9825e);
+    if (x < 4.1) return ramp(x,2.6,4.1,0xf9825e,0xffb16b);
+    if (x < 6.2) return ramp(x,4.1,6.2,0xffb16b,0xffd999);
+    return ramp(x,6.2,8.8,0xffd999,0xfff6df);
+}
+float3 violet(float x) {
+    if (x < .3) return ramp(x,0,.3,0x00020a,0x0b1638);
+    if (x < .95) return ramp(x,.3,.95,0x0b1638,0x304791);
+    if (x < 1.7) return ramp(x,.95,1.7,0x304791,0x6259ac);
+    if (x < 2.6) return ramp(x,1.7,2.6,0x6259ac,0xbc75bd);
+    if (x < 3.8) return ramp(x,2.6,3.8,0xbc75bd,0xfba193);
+    if (x < 5.5) return ramp(x,3.8,5.5,0xfba193,0xffce84);
+    if (x < 7.5) return ramp(x,5.5,7.5,0xffce84,0xffe6be);
+    return ramp(x,7.5,10,0xffe6be,0xffffff);
+}
+uint pixel(int2 p) {
+    int2 q = clamp(p, 0, int2(width,height)-1);
+    return q.x + width*q.y;
+}
+[numthreads(16,16,1)]
+void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
+    int2 origin = int2(group*16);
+    uint plane = width*height;
+    for (int j=t.y; j<48; j+=16)
+        for (int i=t.x; i<48; i+=16)
+            light[j][i] = histogram[pixel(origin + int2(i,j) - 16)];
+    for (int j=t.y; j<28; j+=16)
+        for (int i=t.x; i<28; i+=16) {
+            uint at = pixel(origin + int2(i,j) - 6);
+            tint[j][i] = float2(histogram[at+plane],histogram[at+2*plane]);
+        }
+    GroupMemoryBarrierWithGroupSync();
+    for (int row=t.y; row<48; row+=16) {
+        float glow = 0;
+        [unroll] for (int x=0; x<33; x++)
+            glow += glowWeight(x-16)*light[row][t.x+x];
+        glowRows[row][t.x] = glow;
+    }
+    for (int row=t.y; row<28; row+=16) {
+        float4 sum = 0;
+        [unroll] for (int x=0; x<13; x++) {
+            float disk = 0;
+            if (sampling.w > 0) disk = histogram[pixel(origin + int2(t.x+x,row) - 6) + 3*plane];
+            sum += (7-abs(x-6))*float4(light[row+10][t.x+x+10], tint[row][t.x+x], disk);
+        }
+        diffuseRows[row][t.x] = sum/49;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint2 xy = group*16 + t;
+    if (xy.x >= width || xy.y >= height) return;
+    float4 broad = 0;
+    [unroll] for (int y=0; y<13; y++) broad += (7-abs(y-6))*diffuseRows[t.y+y][t.x];
+    broad /= 49;
+    float glow = 0;
+    [unroll] for (int y=0; y<33; y++) glow += glowWeight(y-16)*glowRows[t.y+y][t.x];
+    float fine = 0;
+    [unroll] for (int j=0; j<3; j++)
+        [unroll] for (int i=0; i<3; i++) fine += light[t.y+j+15][t.x+i+15];
+
+    float4 layers = float4(light[t.y+16][t.x+16],fine/9,broad.x,glow);
+    layers *= densityScale * histogramDivisor() * (1024.0/massUnits());
+    if (shell.w > 0) layers = pow(layers,1.24);
+    float4 l = log2(1 + exposure*layers);
+    float bright = smoothstep(.38,2.1,l.z);
+    float diffuse = lerp(l.z,l.y,.53);
+    // Midpoint matches the study. At maximum sharpness use direct points.
+    float direct = .125+.25*bright;
+    direct = style.y <= .5 ? 2*style.y*direct : lerp(direct,1,2*style.y-1);
+    float intensity = lerp(diffuse,l.x,direct)*(.84+.18*bright) + .16*style.z*l.w;
+    float grain = (max(0,l.x-l.y)-.25)*smoothstep(.65,2.7,l.x)*2*style.y;
+    float motion = saturate((broad.y/max(.00001,broad.x)-.5)*3.3+.5);
+    float rho = smoothstep(.25,.76,broad.z/max(.00001,broad.x));
+    float warm = saturate(.06+.56*rho+(.25+.57*rho)*(motion-.5));
+    if (style.x == 2) warm = rho;
+    if (style.x == 3) warm = motion;
+    float x = intensity*(354.0/384.0);
+    float3 rgb = style.x == 4 ? violet(x) : lerp(ice(x),fire(x),warm);
+    rgb += float3(.067,.061,.081)*grain + float3(.013,.016,.032)*min(2,l.w)*2*style.z;
+    if (sampling.w > 0) rgb += float3(1,.82,.59)*log2(1+broad.w*normal.w);
+    writePixel(xy,rgb);
+}
+#else
 // The offline variant keeps the angular smoothing width and sample-count
 // threshold close to the 800p reference. The live path retains its small tile.
 #ifdef GALAXY
@@ -400,6 +557,7 @@ void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
         + float3(0.207,0.25,0.14)*saturate((brightness-1.6)/1.3)
         + float3(0.67,0.28,-0.23)*smoothstep(2.7,5.4,brightness)
         + float3(0.15,0.16,0.51)*smoothstep(5.3,8.5,brightness);
-    screen[xy] = float4(rgb,1);
+    writePixel(xy,rgb);
 }
+#endif
 #endif

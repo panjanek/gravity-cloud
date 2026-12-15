@@ -87,7 +87,7 @@ sealed class WebProfile
         var summary = new
         {
             mode = options.Web?.Galaxy == null ? "web" : "galaxy",
-            options.Web,
+            options.Web, options.Appearance,
             mesh = options.Web!.Mesh,
             options.View, options.Radius, options.Shell, options.Depth, options.Slice, options.Exposure,
             renderer.Backend,

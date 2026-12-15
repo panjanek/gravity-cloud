@@ -12,13 +12,14 @@ enum Control
     Speed, Dt, Color, Size, Exposure, Compute, Mode, Quality, Theta,
     Restart, Contrast, Progress, Slice, Depth, Layout, Resolution, AtOne, Mesh, SliceMode, Field, Radius,
     ShellRadius, ShellThickness, FilamentEmphasis, GalaxyTab, Halo, Refine, Track, SeekDisk, Birth,
-    DiskRadius, DiskThickness, DiskTilt, DiskAzimuth, Spin, WebLight, DiskLight, RotationSource
+    DiskRadius, DiskThickness, DiskTilt, DiskAzimuth, Spin, WebLight, DiskLight, RotationSource,
+    Appearance, Palette, Sharpness, Glow, TemporalSmoothing, ResetStyle
 }
 
 record PanelState(Model Model, Diagnostics Stats, bool Paused, bool Fullscreen, bool UseGpu, float Speed,
     int Color, float Size, float Exposure, int Fps, int StepsPerSecond, string Message,
     WebSettings? Web, long WebStep, float Slice, float Depth, long? Seeking, bool PauseAtOne, WebView View, float Radius,
-    ShellSettings Shell);
+    ShellSettings Shell, WebAppearance Appearance);
 
 unsafe sealed partial class ConfigWindow : IDisposable
 {
@@ -31,6 +32,7 @@ unsafe sealed partial class ConfigWindow : IDisposable
         public bool IsSlider => Id is Control.Speed or Control.Dt or Control.Size or Control.Exposure
             or Control.Theta or Control.Contrast or Control.Progress or Control.Slice or Control.Depth or Control.Radius
             or Control.ShellRadius or Control.ShellThickness or Control.FilamentEmphasis
+            or Control.Sharpness or Control.Glow or Control.TemporalSmoothing
             or Control.Birth or Control.DiskRadius or Control.DiskThickness or Control.DiskTilt
             or Control.DiskAzimuth or Control.Spin or Control.WebLight or Control.DiskLight;
         public bool OnRelease => Id is Control.Contrast or Control.Progress or Control.Birth or Control.DiskRadius
@@ -40,7 +42,7 @@ unsafe sealed partial class ConfigWindow : IDisposable
     readonly List<Target> targets = [];
     Target hover, pressed, focus;
     double? preview;
-    bool help, menu, dirty = true;
+    bool help, menu, appearance, dirty = true;
     int selected;
     int galaxyTab;
     int[] counts = [];
@@ -101,9 +103,18 @@ unsafe sealed partial class ConfigWindow : IDisposable
 
     public void Invalidate() => dirty = true;
 
+    public void GlassProgress(int? percent)
+    {
+        SDL_SetWindowTitle(window, percent == null ? "Gravity Cloud Controls" : $"Preparing glass · {percent}%");
+        // A 32M glass can take tens of seconds. Pump native window messages
+        // between GPU submissions and leave input queued for the viewer.
+        SDL_PumpEvents();
+    }
+
     public void ModeChanged()
     {
         targets.Clear();
+        appearance = false;
         menu = false;
         preview = null;
         pressed = hover = focus = default;
@@ -215,6 +226,7 @@ unsafe sealed partial class ConfigWindow : IDisposable
         switch (hit.Id)
         {
             case Control.GalaxyTab: galaxyTab = hit.Value; focus = default; break;
+            case Control.Appearance: appearance = !appearance; focus = default; break;
             case Control.Help: ToggleHelp(); break;
             case Control.Count: menu = !menu; break;
             case Control.CountOption: menu = false; focus = default; change(Control.Count, hit.Value); break;

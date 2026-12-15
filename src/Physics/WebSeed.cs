@@ -11,8 +11,8 @@ sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.Def
     public const int GlassMesh = 128;
     public static readonly int[] Meshes = [128, 256];
     public static readonly int[] Fields = [64, 128, 256];
-    // Exact cubes keep the regular lattice available at every count.
-    public static readonly int[] Counts = [262144, 1000000, 2097152, 4096000, 8000000];
+    public static readonly int[] LatticeCounts = [262144, 1000000, 2097152, 4096000, 8000000];
+    public static readonly int[] Counts = [.. LatticeCounts, 16_000_000, 32_000_000];
     public static readonly int[] Resolutions = [256, 512, 1024, 2048];
 
     // Resolution counts steps from a = 1/40 to a = 1, independent of when playback stops.
@@ -193,9 +193,11 @@ static class WebSeed
         var bodies = new Vector4[2 * n];
         int mesh = settings.Mesh;
         float velocityScale = mesh * (float)Math.Exp(-settings.StepSize / 2);
-        Parallel.For(0, side, layer =>
+        // Glass counts need not be perfect cubes. Include the last partial plane.
+        int plane = side * side;
+        Parallel.For(0, (n + plane - 1) / plane, layer =>
         {
-            for (int i = layer * side * side; i < (layer + 1) * side * side; i++)
+            for (int i = layer * plane; i < Math.Min(n, (layer + 1) * plane); i++)
             {
                 var q = glass?[i] ?? new Vector3(i % side + 0.5f, (i / side) % side + 0.5f, layer + 0.5f) / side;
                 Vector3 a = q * size;
