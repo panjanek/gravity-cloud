@@ -380,7 +380,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
 
     void ChangeWeb(WebMesh mesh, Control control, double value)
     {
-        if (control is Control.Palette or Control.Sharpness or Control.Glow or Control.TemporalSmoothing or Control.ResetStyle)
+        if (control is Control.Palette or Control.Sharpness or Control.Glow or Control.Highlights or Control.TemporalSmoothing or Control.ResetStyle)
         {
             var look = mesh.Appearance;
             renderer.Appearance = mesh.Appearance = control switch
@@ -388,6 +388,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 Control.Palette => look with { Palette = (WebPalette)(int)value },
                 Control.Sharpness => look with { Sharpness = (float)value },
                 Control.Glow => look with { Glow = (float)value },
+                Control.Highlights => look with { Highlights = (float)value },
                 Control.TemporalSmoothing => look with { TemporalSmoothing = (float)value },
                 _ => WebAppearance.Movie
             };
@@ -396,9 +397,12 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
         }
         if (webSettings.Galaxy is { } g)
         {
-            if (control == Control.SeekDisk)
+            if (control is Control.SeekDisk or Control.SeekCooling)
             {
-                int target = g.Birth(webSettings.Resolution) + webSettings.Resolution * 20 / 512;
+                int resolution = webSettings.Resolution;
+                int target = control == Control.SeekCooling
+                    ? g.CoolAt(resolution) + (resolution * g.CoolingRamp + 511) / 512
+                    : g.Birth(resolution) + resolution * 20 / 512;
                 if (mesh.ExactStep > target) { mesh.Rewind(); ResetRates(); }
                 webClock.Seek(target);
                 return;
@@ -417,7 +421,13 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             {
                 Control.Halo => g with { Halo = 1 + (int)value },
                 Control.Track => g with { Follow = value == 1 },
-                Control.Birth => g with { BirthStep = (int)value },
+                Control.Birth => g with { BirthStep = (int)value,
+                    CoolingStep = g.CoolingStep is int start ? Math.Max(start, (int)value) : null },
+                Control.LocalDamping => g with { LocalDamping = (float)value },
+                Control.CoolingStep => g with { CoolingStep = (int)value },
+                Control.CoolingRamp => g with { CoolingRamp = (int)value },
+                Control.LimitDensity => g with { LimitDensity = value == 1 },
+                Control.FineLight => g with { FineLight = (float)value },
                 Control.DiskRadius => g with { DiskRadius = (float)value },
                 Control.DiskThickness => g with { Thickness = (float)value },
                 Control.DiskTilt => g with { Tilt = (float)value },
@@ -434,7 +444,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 {
                     webClock.Play(true);
                     ResetRates();
-                    Notify("Rewound · Jump to spin to preview");
+                    Notify("Rewound · Use Jump to preview");
                 }
                 galaxySettings = next;
                 webSettings = mesh.Settings;
@@ -556,12 +566,14 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 : (options.Web?.Galaxy == null ? options.WebCamera() : Camera.Web());
         }
         if (settings.Galaxy != null) galaxySettings = settings.Galaxy;
-        else if (settings.Resolution != webSettings.Resolution && galaxySettings.BirthStep is int birth)
+        else if (settings.Resolution != webSettings.Resolution)
         {
             // The resolution picker lives on the Web tab. Keep the chosen
             // birth epoch valid when switching back to Galaxy after a change.
-            int scaled = (int)Math.Ceiling((double)birth * settings.Resolution / webSettings.Resolution);
-            galaxySettings = galaxySettings with { BirthStep = scaled };
+            int? ScaleStep(int? step) => step is int n ?
+                (int)Math.Ceiling((double)n * settings.Resolution / webSettings.Resolution) : null;
+            galaxySettings = galaxySettings with { BirthStep = ScaleStep(galaxySettings.BirthStep),
+                CoolingStep = ScaleStep(galaxySettings.CoolingStep) };
         }
         webClock.Play(webClock.Paused && web?.Step != webSettings.Resolution);
         web?.Dispose();

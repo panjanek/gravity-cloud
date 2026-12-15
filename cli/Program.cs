@@ -50,12 +50,15 @@ static class Program
         if (o.Web != null) plan += $"\nMesh {o.Web.Mesh}³  |  field {o.Web.Field}³  |  " +
             $"{o.Web.Resolution} steps to a = 1  |  {(5L*o.Web.Mesh*o.Web.Mesh*o.Web.Mesh*4 + (o.Web.Count+o.Web.UploadCount)*32L)/(1<<20)} MiB mesh, particles and upload" +
             $"\nPalette {o.Appearance.Name}" + (o.Appearance.Palette == WebPalette.Classic ? "" :
-                $"  |  sharpness {o.Appearance.Sharpness}  |  glow {o.Appearance.Glow}") +
+                $"  |  sharpness {o.Appearance.Sharpness}  |  glow {o.Appearance.Glow}  |  highlights {o.Appearance.Highlights}") +
             $"  |  temporal smoothing {o.Appearance.TemporalSmoothing}";
         if (o.Web?.Galaxy is { } g)
             plan += $"\nHalo {g.Halo} at step {g.SelectAt(o.Web.Resolution)}  |  " +
                 (g.RotateHalo ? "Spin existing particles" : $"Add {g.Tracers:N0} tracers") + $" at step {g.Birth(o.Web.Resolution)}" +
                 $"  |  spin-up {g.SpinSteps} reference steps  |  refinement {(g.Refine ? "4×" : "off")}" +
+                $"  |  fine light {(g.Follow && g.Refine && o.View == WebView.Shell ? g.FineLight : 0)}" +
+                (g.LocalDamping == 0 ? "\nLocal damping off" : $"\nLocal damping {g.LocalDamping} from step {g.CoolAt(o.Web.Resolution)}" +
+                    $"  |  ramp {g.CoolingRamp} reference steps  |  density limit {(g.LimitDensity ? "on" : "off")}") +
                 (t.LastStep <= g.Birth(o.Web.Resolution) ? "\nThis range ends before rotation becomes visible." : "");
         if (request.DryRun)
         {

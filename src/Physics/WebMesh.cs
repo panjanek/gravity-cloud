@@ -15,7 +15,7 @@ unsafe sealed partial class WebMesh : IDisposable
     const int GlassSteps = 40;
     // Keep long solves below the Windows GPU watchdog on integrated GPUs.
     internal int BatchSize => Count > 8_000_000 ? 1 : 8;
-    enum Kernel { ClearGrid, Deposit, SampleDensity, ForwardFFT, InverseFFT, Gradient, Advance, Project, Shade, Gather, Galaxy, Adaptive, Rotation }
+    enum Kernel { ClearGrid, Deposit, SampleDensity, ForwardFFT, InverseFFT, Gradient, Advance, Project, Shade, Gather, Galaxy, Adaptive, Rotation, Cooling }
     readonly SDL_GPUComputePipeline*[] pipelines = new SDL_GPUComputePipeline*[Enum.GetValues<Kernel>().Length];
     readonly SDL_GPUDevice* gpu;
     readonly bool offline;
@@ -82,9 +82,10 @@ unsafe sealed partial class WebMesh : IDisposable
         var target = local ?? pipelines;
         foreach (Kernel k in Enum.GetValues<Kernel>())
         {
-            if (local != null && k is not (Kernel.Deposit or Kernel.Advance or Kernel.Gradient or Kernel.InverseFFT or Kernel.ForwardFFT))
+            bool localSample = local != null && size == 128 && k == Kernel.SampleDensity;
+            if (local != null && !localSample && k is not (Kernel.Deposit or Kernel.Advance or Kernel.Gradient or Kernel.InverseFFT or Kernel.ForwardFFT))
                 continue;
-            if (Settings.Galaxy == null && k is Kernel.Gather or Kernel.Galaxy or Kernel.Rotation) continue;
+            if (Settings.Galaxy == null && k is Kernel.Gather or Kernel.Galaxy or Kernel.Rotation or Kernel.Cooling) continue;
             bool shading = k is Kernel.Shade or Kernel.Galaxy or Kernel.Adaptive;
             if (pipelines[(int)k] != null && (k == Kernel.ClearGrid || shading)) continue;
             string name = k switch
@@ -93,9 +94,9 @@ unsafe sealed partial class WebMesh : IDisposable
                 Kernel.Project when offline => "projectOffline",
                 _ => k.ToString()
             };
-            string prefix = size == 256 && !shading && k is not (Kernel.ClearGrid or Kernel.Gather or Kernel.Rotation)
+            string prefix = size == 256 && !shading && k is not (Kernel.ClearGrid or Kernel.Gather or Kernel.Rotation or Kernel.Cooling)
                 ? "web256" : "web";
-            if (local != null && (size == 32 || k is Kernel.Deposit or Kernel.Advance)) prefix = $"local{size}";
+            if (local != null && (size == 32 || localSample || k is Kernel.Deposit or Kernel.Advance)) prefix = $"local{size}";
             byte[] bytes = LoadShader($"{prefix}.{char.ToLowerInvariant(name[0])}{name[1..]}.comp", format);
             fixed (byte* code = bytes, entry = format == SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL ? "main0"u8 : "main"u8)
             {
@@ -128,7 +129,7 @@ unsafe sealed partial class WebMesh : IDisposable
 
     static uint BufferCount(Kernel k) => k switch
     {
-        Kernel.Deposit or Kernel.SampleDensity or Kernel.Advance or Kernel.Project or Kernel.Gather or Kernel.Rotation => 2,
+        Kernel.Deposit or Kernel.SampleDensity or Kernel.Advance or Kernel.Project or Kernel.Gather or Kernel.Rotation or Kernel.Cooling => 2,
         _ => 1
     };
 
@@ -229,7 +230,7 @@ unsafe sealed partial class WebMesh : IDisposable
         var pass = Need(SDL_BeginGPUComputePass(cmd, null, 0, buffers, BufferCount(k)));
         SDL_BindGPUComputePipeline(pass, (local ?? pipelines)[(int)k]);
         if (k is not (Kernel.ClearGrid or Kernel.Gradient))
-            SDL_PushGPUComputeUniformData(cmd, 0, (nint)(&parameters), k is Kernel.Project or Kernel.Rotation ? (uint)sizeof(Parameters) : 32);
+            SDL_PushGPUComputeUniformData(cmd, 0, (nint)(&parameters), k is Kernel.Project or Kernel.Rotation or Kernel.Cooling ? (uint)sizeof(Parameters) : 32);
         // Grid passes use whole rows. Particle passes bounds-check the final row.
         if (groups > 65535)
         {
@@ -472,6 +473,8 @@ unsafe sealed partial class WebMesh : IDisposable
             p.Spin = new(center, window * Math.Min(1, Math.Abs(Galaxy.Spin)));
             p.Forward.W = 128f / (M * Galaxy.DiskRadius);
         }
+        if (halo.Blend > 0 && Galaxy.Refine && Galaxy.FineLight > 0 && !fineDensityReady)
+            SampleFineDensity(cmd);
         Dispatch(cmd, Kernel.ClearGrid, words / 256);
         if (halo.Blend > 0) ProjectApproach(cmd, camera.Pivot, shellCenter, halo, ref p);
         else Dispatch(cmd, Kernel.Project, (Count + 127) / 128, p);
@@ -485,6 +488,7 @@ unsafe sealed partial class WebMesh : IDisposable
             float filterRadius = offline ? Math.Clamp(MathF.Round(height / 100f), 2, 16) : 8;
             p.Layer = new(blend, filterRadius, 0, diskLight > 0 ? 1 : 0);
         }
+        p.Layer.Z = Appearance.Highlights;
         // The optional temporal filter reads only the preceding unfiltered frame.
         // Keep a dummy binding when disabled so all shader layouts match.
         (uint Width, uint Height) size = Appearance.TemporalSmoothing > 0 ? (width, height) : (1u, 1u);

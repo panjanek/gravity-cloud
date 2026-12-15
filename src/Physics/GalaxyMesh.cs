@@ -11,7 +11,7 @@ unsafe sealed partial class WebMesh
     readonly SDL_GPUComputePipeline*[] finePatch = new SDL_GPUComputePipeline*[Enum.GetValues<Kernel>().Length];
     SDL_GPUBuffer* disk;
     Vector4[] samples = [];
-    bool tracking, rotationActive;
+    bool tracking, rotationActive, fineDensityReady;
     int substeps = 1, fraction;
     long lastTrack;
     Vector3 center, previousCenter;
@@ -38,8 +38,17 @@ unsafe sealed partial class WebMesh
             throw new InvalidOperationException("Recreate the mesh when changing GPU resources.");
         bool reset = Step >= Math.Min(Selection, next.SelectAt(Settings.Resolution)) &&
             (old.Halo != next.Halo || old.BirthStep != next.BirthStep || old.Anchor != next.Anchor);
-        reset |= rotationActive && old with { WebLight = next.WebLight, DiskLight = next.DiskLight,
-            Follow = next.Follow } != next;
+        // Changing a future cooling schedule must not discard the spin-up.
+        var sameMotion = old with { WebLight = next.WebLight, DiskLight = next.DiskLight,
+            Follow = next.Follow, FineLight = next.FineLight };
+        var sameCooling = sameMotion with { LocalDamping = next.LocalDamping, LimitDensity = next.LimitDensity,
+            CoolingStep = next.CoolingStep, CoolingRamp = next.CoolingRamp };
+        reset |= rotationActive && sameCooling != next;
+        int resolution = Settings.Resolution;
+        reset |= sameCooling != sameMotion &&
+            (old.LocalDamping > 0 && ExactStep > old.CoolAt(resolution) ||
+             next.LocalDamping > 0 && ExactStep > next.CoolAt(resolution));
+        if (sameMotion != old) previous = null;
         Settings = Settings with { Galaxy = next };
         if (reset) Rewind();
         return reset;
@@ -62,7 +71,7 @@ unsafe sealed partial class WebMesh
 
     void ResetGalaxy()
     {
-        tracking = rotationActive = false;
+        tracking = rotationActive = fineDensityReady = false;
         ActiveTracers = 0;
         fraction = 0;
         substeps = 1;
@@ -206,7 +215,7 @@ unsafe sealed partial class WebMesh
             var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
             Solve(cmd, steps, dt, MathF.Exp(-.5f*dt));
             SubmitAndWait(cmd);
-            densityReady = false;
+            densityReady = fineDensityReady = false;
             fraction += steps;
             Step += fraction / substeps;
             fraction %= substeps;
@@ -226,6 +235,8 @@ unsafe sealed partial class WebMesh
     void GalaxyKick(SDL_GPUCommandBuffer* cmd, int index, float dt, float decay, ref Parameters p)
     {
         double s = Step + (double)(fraction + index) / substeps;
+        float rate = Galaxy.CoolingRate(s, Settings.Resolution);
+        if (rate > 0) Cool(cmd, dt, s, rate);
         p.Decay = s == Selection ? MathF.Exp(-.25f * dt * (substeps + 1)) : decay;
         if (rotationActive) SpinUp(cmd, s);
         if (!Galaxy.Refine) return;
@@ -237,6 +248,34 @@ unsafe sealed partial class WebMesh
         float norm = kick * ratio * ratio * ratio;
         Patch(cmd, 32, coarsePatch, 1, -64*norm);
         Patch(cmd, 128, finePatch, 4, 16*norm);
+    }
+
+    // Only damp motion relative to the neighborhood mean. Use an absolute
+    // substep index so frame rate, batch size and seeking do not move the grid.
+    void Cool(SDL_GPUCommandBuffer* cmd, float dt, double step, float rate)
+    {
+        long k = (long)Math.Round(step * substeps);
+        Parameters p = new()
+        {
+            Count = Count, Dt = M, Decay = 1 - MathF.Exp(-dt * rate), Center = new(center, 0),
+            Right = new((k*13%43)/43f, (k*19%41)/41f, (k*7%37)/37f,
+                Galaxy.LimitDensity ? 64_000_000f / Count : 0)
+        };
+        Dispatch(cmd, Kernel.ClearGrid, 8*64*64*64/256);
+        Dispatch(cmd, Kernel.Cooling, (Count+127)/128, p);
+        p.Axis = 1;
+        Dispatch(cmd, Kernel.Cooling, (Count+127)/128, p);
+    }
+
+    // The final drift follows the force solve. Re-deposit at the new positions
+    // once for all views of this state. Velocity.w is unused by integration.
+    void SampleFineDensity(SDL_GPUCommandBuffer* cmd)
+    {
+        Parameters p = new() { Count = Count, Dt = 4, Decay = M, Center = new(center, 0) };
+        Dispatch(cmd, Kernel.ClearGrid, 2*128*128*128/256);
+        Dispatch(cmd, Kernel.Deposit, (Count+127)/128, p, finePatch);
+        Dispatch(cmd, Kernel.SampleDensity, (Count+127)/128, p, finePatch);
+        fineDensityReady = true;
     }
 
     void Patch(SDL_GPUCommandBuffer* cmd, uint size, SDL_GPUComputePipeline*[] kernels, float scale, float kick)
@@ -314,6 +353,7 @@ unsafe sealed partial class WebMesh
         p.Extent = new(new Vector3(localRadius), -1);
         p.Shell = localShell;
         p.Layer = new(halo.Center - pivot, local / total);
+        p.Right.W = Galaxy.Refine ? Galaxy.FineLight : 0;
         Dispatch(cmd, Kernel.Project, (Count + 127) / 128, p);
         web.DensityScale *= total / shellUnits;
     }

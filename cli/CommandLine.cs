@@ -16,7 +16,7 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
         Cosmic Web
           --n up to 64000000 (above 8M requires glass)
           --palette adaptive|classic|density|velocity|violet (default adaptive)
-          --sharpness 0.5 --glow 0.5 --temporal-smoothing 0   Range 0 to 1
+          --sharpness 0.6 --glow 0.2 --highlights 0.8 --temporal-smoothing 0   Range 0 to 1
           --start-scale 0.32 --end-scale 1.10 --progression linear|logarithmic
           --mesh 128|256 --field 64|128|256 --contrast 0.060 --layout glass|lattice
           --steps-to-one 256|512|1024|2048  (default 512)
@@ -30,6 +30,9 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
           --disk-radius 5.2 --disk-thickness 0.045 --disk-tilt 14 --disk-azimuth 55
           --disk-spin 1 --spin-steps 9 (0–96 reference steps, 0 for instant)
           --disk-light 1 --web-light 0.035
+          --fine-light 0.7    Fine-density lighting in tracked, refined Shell view
+          --local-damping 0..4 (default 0) --limit-density on|off
+          --cooling-step N (spin + 32 reference steps) --cooling-ramp 16 (0–256)
         Isolated cloud
           --start-time 0 --end-time 2 --preset warm|rotating|cold
           --solver tree|direct --compute cpu|gpu --dt N --epsilon N --theta N --workers N
@@ -73,7 +76,7 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
         var scene = job.Simulation;
         var image = job.Render;
         if (flags.GetValueOrDefault("--palette") == "classic")
-            image = image with { Sharpness = null, Glow = null };
+            image = image with { Sharpness = null, Glow = null, Highlights = null };
         var camera = job.Camera;
         if (flags.ContainsKey("--camera")) camera = camera with { Keyframes = null, OrbitDegrees = null };
         var output = job.Output;
@@ -138,6 +141,7 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
                 case "--palette": image = image with { Palette = v }; break;
                 case "--sharpness": image = image with { Sharpness = float.Parse(v) }; break;
                 case "--glow": image = image with { Glow = float.Parse(v) }; break;
+                case "--highlights": image = image with { Highlights = float.Parse(v) }; break;
                 case "--temporal-smoothing": image = image with { TemporalSmoothing = float.Parse(v) }; break;
                 case "--view": case "--slice-mode": image = image with { View = v }; break;
                 case "--radius": image = image with { Radius = float.Parse(v) }; break;
@@ -218,6 +222,7 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
         Add("--palette", r.Palette ?? (s.Mode is "web" or "galaxy" ? WebAppearance.Movie.Name : null));
         Add("--sharpness", r.Sharpness);
         Add("--glow", r.Glow);
+        Add("--highlights", r.Highlights);
         Add("--temporal-smoothing", r.TemporalSmoothing);
         args.Add(r.Hud ? "--hud" : "--no-hud");
         if (s.Mode is "web" or "galaxy")

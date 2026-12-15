@@ -56,6 +56,7 @@ unsafe class Program
             if (name == "web.comp")
             {
                 Compile("web.gather.comp", "#define gather main\n" + sourceText);
+                Compile("local128.sampleDensity.comp", "#define LOCAL 1\n#define sampleDensity main\n" + sourceText);
                 Compile("web.galaxy.comp", "#define OFFLINE 1\n#define GALAXY 1\n#define shade main\n" + sourceText);
                 Compile("web.adaptive.comp", "#define ADAPTIVE 1\n#define shade main\n" + sourceText);
                 foreach (string kernel in new[] { "deposit", "forwardFFT", "inverseFFT", "gradient", "advance" })

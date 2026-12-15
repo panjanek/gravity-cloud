@@ -23,6 +23,7 @@
       "azimuth": 55,
       "spin": 1,
       "spinSteps": 9,
+      "fineLight": 0,
       "refine": true,
       "follow": true
     }
@@ -180,6 +181,7 @@
     "palette": "adaptive",
     "sharpness": 0.5,
     "glow": 0.5,
+    "highlights": 0,
     "temporalSmoothing": 0,
     "hud": false
   },

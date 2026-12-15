@@ -1,6 +1,6 @@
 # From glass to a rotating galaxy
 
-Galaxy is a [Cosmic Web](cosmic-web.md) run with one tracked halo and optional finer gravity around it. In **Halo** mode a series of small velocity changes spins the original matter. In **Tracers** mode a separate rotating disk responds to the live gravitational field. Both are visualization experiments with assigned angular momentum. The simulator has no gas cooling or star formation.
+Galaxy is a [Cosmic Web](cosmic-web.md) run with one tracked halo and optional finer gravity around it. In **Halo** mode a series of small velocity changes spins the original matter. In **Tracers** mode a separate rotating disk responds to the live gravitational field. Both are visualization experiments with assigned angular momentum. Optional local damping mimics a loss of random motion. The simulator omits gas pressure, radiative cooling and star formation.
 
 ![The rotating clump in the movie](galaxy.png)
 
@@ -51,6 +51,16 @@ The [movie configuration](../examples/galaxy.json) runs one simulation from step
 
 **Optional tracer disk.** At the tracked center the CPU reads back only the GPU mass profile and bulk velocity (4,128 bytes). Tracers start in a truncated exponential disk with Gaussian thickness, tangential velocities estimated from the enclosed mass, and a small random velocity dispersion. The solver activates progressively more of the randomized disk over the spin-up interval. Each new group starts around the current center. Inactive tracers receive no force and emit no light. Light tapers off near the initial disk edge. Each tracer keeps its own brightness as it moves so arms can still extend beyond that edge. Adaptive maps tracer light through the warm palette and preserves detail in bright cores. Tracers feel the same gravity as the matter particles and never deposit mass. The initial disk is an assumption. Its arms develop through orbital motion in the simulated field. They are transient and vary with the halo, orientation and time of insertion.
 
+## Cooling and light
+
+In **Cooling**, set **Local damping** to 2 for the strong effect in the [64M movie](../examples/retribution-64m-local-1080p.json). Keep **Dense cores** at **Full rate** to form compact knots and long, thin streams. Choose **Reduce** to retain more internal motion in dense regions. Zero damping leaves the original dynamics unchanged. **Jump to cooling** seeks to the end of the ramp and pauses. Editing a cooling event that has already affected the simulation rewinds it. Lighting changes apply immediately.
+
+At each substep, the [GPU cooling pass](../src/Shaders/web.cooling.comp.hlsl) bins matter within ten reference cells of the tracked center into cubes half a reference cell wide. The grid shifts deterministically each tick. The shader multiplies velocity relative to each cube's mean by `exp(−rate × Δln a)`. It reuses the gravity scratch buffer for population and fixed-point velocity sums. It leaves distant matter and massless tracers alone. Local momentum is conserved up to rounding. Damping changes energy and can change angular momentum.
+
+With **Reduce**, a smooth taper lowers the rate from full strength to zero between 1,024 and 8,192 particles per cube at 64M. The thresholds scale with particle count. Strong damping can contract a core below the local force spacing. Treat those details as illustrative.
+
+**Fine light** blends in a brightness estimate from the 4× finer 3D density mesh as the camera approaches the halo. It requires **Track halo**, **4× finer** gravity and Shell view. Only the close layer changes. The wide view retains its filament weighting. Use zero to keep the original close-up lighting.
+
 ## CLI and JSON controls
 
 Set `simulation.mode` to `"galaxy"` and place the fields below in `simulation.galaxy`. The usual web initialization controls apply. Use Shell or Volume. The default resolution is 512 steps to scale factor one. The default spin step and the interval between selection and rotation scale with that resolution. An explicit `birthStep` is absolute. New standalone runs use Halo. Choose `rotationSource` explicitly in JSON. Existing galaxy objects without this field still select tracers. Omitting `spinSteps` uses the new gradual transition for both sources. In fresh CLI runs, tracer-specific options (`--tracers`, `--disk-thickness`, `--web-light`, `--disk-light`) also select Tracers unless you specify a source.
@@ -70,6 +80,11 @@ Set `simulation.mode` to `"galaxy"` and place the fields below in `simulation.ga
 | `azimuth` | `--disk-azimuth` | 55 | Degrees around Z, −360 to 360 |
 | `spin` | `--disk-spin` | 1 | Tangential speed multiplier, −2 to 2 |
 | `spinSteps` | `--spin-steps` | 9 | Spin-up or tracer activation duration in 512-resolution steps, 0 to 96 |
+| `localDamping` | `--local-damping` | 0 | Local loss rate per unit log(a), 0–4 |
+| `limitDensity` | `--limit-density on\|off` | false | Ease off in dense cores |
+| `coolingStep` | `--cooling-step` | spin + 32 reference steps | Absolute start step, from spin through 12 × resolution |
+| `coolingRamp` | `--cooling-ramp` | 16 | Smooth ramp in 512-resolution steps, 0–256. Zero starts immediately |
+| `fineLight` | `--fine-light` | 0.7 | Close-up fine-density weighting, 0–1 |
 | `webLight` | `--web-light` | 0.035 | Web brightness multiplier once all tracers are active, 0–1 |
 | `diskLight` | `--disk-light` | 1 | Independent disk brightness, 0–5 |
 

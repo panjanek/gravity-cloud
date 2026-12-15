@@ -194,7 +194,7 @@ partial class ConfigWindow
             Right("GPU rendering", 288, Muted);
         }
         else if (s.Web?.Galaxy != null)
-            Choices(Control.GalaxyTab, 24, 265, ["Halo & camera", "Rotation"], galaxyTab);
+            Choices(Control.GalaxyTab, 24, 265, ["Halo & camera", "Rotation", "Cooling"], galaxyTab);
         else
         {
             Text("Initial layout", 24, 287, 15, Ink);
@@ -246,7 +246,7 @@ partial class ConfigWindow
             void Palette(WebPalette palette, string label, uint[] colors)
             {
                 bool active = look.Palette == palette;
-                float y = 357 + (int)palette * 40;
+                float y = 353 + (int)palette * 36;
                 Button(Control.Palette, 24, y, 348, 34, (int)palette, active);
                 Text(label, 37, y+22, 14, active ? Accent : Ink, active);
                 for (int i = 0; i < colors.Length; i++)
@@ -268,11 +268,12 @@ partial class ConfigWindow
                 WebPalette.Density => "Dense knots turn warm inside the blue web.",
                 WebPalette.Velocity => "Cyan approaches the camera. Coral recedes.",
                 _ => "Bright regions fade from violet to gold."
-            }, 24, 574, 14, Muted);
+            }, 24, 550, 14, Muted);
             if (look.Palette != WebPalette.Classic)
             {
-                Slider(Control.Sharpness, 604, "Sharpness", $"{100*look.Sharpness:0}%", new(look.Sharpness,0,1,100,true));
-                Slider(Control.Glow, 638, "Diffuse glow", $"{100*look.Glow:0}%", new(look.Glow,0,1,100,true));
+                Slider(Control.Sharpness, 579, "Sharpness", $"{100*look.Sharpness:0}%", new(look.Sharpness,0,1,100,true));
+                Slider(Control.Glow, 610, "Diffuse glow", $"{100*look.Glow:0}%", new(look.Glow,0,1,100,true));
+                Slider(Control.Highlights, 641, "Soften peaks", $"{100*look.Highlights:0}%", new(look.Highlights,0,1,100,true));
             }
             Slider(Control.TemporalSmoothing, 672, "Frame blend", $"{100*look.TemporalSmoothing:0}%", new(look.TemporalSmoothing,0,1,100,true));
             Slider(Control.Exposure, 706, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure,-5,5,100));
@@ -305,6 +306,22 @@ partial class ConfigWindow
                 Slider(Control.Birth, 578, "Spin at step", $"{birth:0}", new(birth, galaxy.Resolution/2, 2*galaxy.Resolution, 3*galaxy.Resolution/2, true));
                 Slider(Control.Exposure, 615, "Exposure", $"{s.Exposure:0.##}×", new(s.Exposure,-5,5,100));
             }
+            else if (galaxyTab == 2)
+            {
+                double rate = Edit(Control.LocalDamping, g.LocalDamping);
+                double start = Edit(Control.CoolingStep, g.CoolAt(galaxy.Resolution));
+                double ramp = Edit(Control.CoolingRamp, g.CoolingRamp);
+                int last = Math.Max(g.CoolAt(galaxy.Resolution), referenceStep + galaxy.Resolution);
+                Slider(Control.LocalDamping, 460, "Local damping", rate == 0 ? "Off" : $"{rate:0.##}",
+                    new(rate,0,4,80,true));
+                Slider(Control.CoolingStep, 501, "Start at step", $"{start:0}",
+                    new(start,referenceStep,last,last-referenceStep,true));
+                Slider(Control.CoolingRamp, 542, "Ramp length", ramp == 0 ? "Instant" : $"{ramp:0} steps",
+                    new(ramp,0,256,256,true));
+                Text("Dense cores", 24, 587, 15, Ink);
+                Choices(Control.LimitDensity, 153, 565, ["Full rate", "Reduce"], g.LimitDensity ? 1 : 0);
+                Text("Only motion relative to neighbors is damped.", 24, 619, 14, Muted);
+            }
             else
             {
                 double radius = Edit(Control.DiskRadius,g.DiskRadius);
@@ -322,7 +339,20 @@ partial class ConfigWindow
                 Slider(Control.Spin, 614, "Rotation", $"{spin:0.##}×", new(spin,-2,2,160,true));
             }
             Rule(630);
-            if (galaxyTab == 1)
+            if (galaxyTab == 2)
+            {
+                if (g.Follow && g.Refine && s.View == WebView.Shell)
+                {
+                    Slider(Control.FineLight, 658, "Fine light", $"{100*g.FineLight:0}%", new(g.FineLight,0,1,100,true));
+                    Text("Emphasize compact knots during the zoom.", 24, 686, 14, Muted);
+                }
+                else
+                {
+                    Text("Fine light needs Shell view,", 24, 658, 14, Muted);
+                    Text("4× finer gravity and Track halo.", 24, 682, 14, Muted);
+                }
+            }
+            else if (galaxyTab == 1)
             {
                 double steps = Edit(Control.SpinSteps, g.SpinSteps);
                 Slider(Control.SpinSteps, 656, "Spin-up", steps == 0 ? "Instant" : $"{steps:0} steps",
@@ -340,10 +370,14 @@ partial class ConfigWindow
                 Slider(Control.WebLight, 656, "Web light", $"{100*g.WebLight:0.#}%", new(g.WebLight,0,1,200,true));
                 Slider(Control.DiskLight, 693, "Disk light", $"{g.DiskLight:0.##}×", new(g.DiskLight,0,5,100,true));
             }
-            Button(Control.SeekDisk,24,714,138,38,primary:true);
-            Text("Jump to spin",93,738,14,Dark,true,SKTextAlign.Center);
+            Button(galaxyTab == 2 ? Control.SeekCooling : Control.SeekDisk,24,714,138,38,primary:true);
+            Text(galaxyTab == 2 ? "Jump to cooling" : "Jump to spin",93,738,14,Dark,true,SKTextAlign.Center);
             float progress = g.SpinProgress(s.WebStep, galaxy.Resolution);
-            Right(s.WebStep < g.SelectAt(galaxy.Resolution) ? $"Halo search at {g.SelectAt(galaxy.Resolution)}" :
+            Right(galaxyTab == 2 ?
+                (g.LocalDamping == 0 ? "Cooling off" :
+                    s.WebStep < g.CoolAt(galaxy.Resolution) ? $"Cooling at {g.CoolAt(galaxy.Resolution)}" :
+                    $"Damping {g.CoolingRate(s.WebStep, galaxy.Resolution):0.##}") :
+                s.WebStep < g.SelectAt(galaxy.Resolution) ? $"Halo search at {g.SelectAt(galaxy.Resolution)}" :
                 s.WebStep <= referenceStep ? $"Spin at step {referenceStep}" :
                 g.RotateHalo ? (progress < 1 ? $"Spin-up {progress:P0}" : "Halo spin applied") :
                 $"{progress*g.Tracers:N0} tracers",738,Accent);
@@ -431,8 +465,14 @@ partial class ConfigWindow
             Control.Palette => "Choose a palette or press C to cycle.",
             Control.Sharpness => "Increase to reveal more individual particles.",
             Control.Glow => "Light from the surrounding diffuse material.",
+            Control.Highlights => "Compress bright cores to preserve color and detail.",
+            Control.FineLight => "Blend fine 3D density into the close view.",
+            Control.LocalDamping => "Zero disables cooling. Strong damping uses 2.",
+            Control.LimitDensity => "Reduce damping in already dense regions.",
+            Control.CoolingStep => "Cooling begins at or after spin. Edits may rewind.",
+            Control.CoolingRamp => "Steps at 512 resolution. Zero is instantaneous.",
             Control.TemporalSmoothing => "Blend with the previous frame to reduce shimmer.",
-            Control.ResetStyle => "Adaptive, 50% detail and glow, no smoothing.",
+            Control.ResetStyle => "Adaptive, 60% detail, 20% glow, softer peaks.",
             Control.Contrast => "Release to restart with this fluctuation strength.",
             Control.Progress when s.Web?.Galaxy != null => "Release to seek. Gold marks the spin step.",
             Control.Progress => "Release to seek. The gold tick marks a = 1.",
@@ -440,6 +480,7 @@ partial class ConfigWindow
             Control.Track => "Follow the halo while keeping mouse control.",
             Control.Halo => "Choose a peak by mass. Changing may rewind.",
             Control.SeekDisk => "Seek to the first winding arms and pause.",
+            Control.SeekCooling => "Seek to the end of the cooling ramp and pause.",
             Control.Birth => "Set the spin step. Changing may rewind.",
             Control.RotationSource => "Spin existing matter or add tracers. Restarts.",
             Control.WebLight => "Web brightness after the disk fades in.",

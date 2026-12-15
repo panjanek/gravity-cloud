@@ -36,6 +36,7 @@ public sealed class RenderTests
         var classic = Job("--config",JobPath,"--palette","classic");
         Assert.That(classic.Config.Render.Sharpness, Is.Null);
         Assert.That(classic.Config.Render.Glow, Is.Null);
+        Assert.That(classic.Config.Render.Highlights, Is.Null);
         Assert.That(classic.Config.Render.TemporalSmoothing, Is.EqualTo(.25f));
     }
 
@@ -340,6 +341,7 @@ public sealed class RenderTests
                 Assert.That(Frame(new(palette),.25f).SequenceEqual(dark), Is.False, palette.ToString());
             Assert.That(Frame(movie with { Sharpness = 1 },.25f).SequenceEqual(dark), Is.False);
             Assert.That(Frame(movie with { Glow = 0 },.25f).SequenceEqual(dark), Is.False);
+            Assert.That(Frame(movie with { Highlights = 0 },32).SequenceEqual(Frame(movie,32)), Is.False);
             var bright = Frame(movie,3);
             var blend = movie with { TemporalSmoothing = 1 };
             Assert.That(Frame(blend,.25f).SequenceEqual(dark), Is.True);

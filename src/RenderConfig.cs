@@ -38,8 +38,8 @@ sealed record TimelineConfig(decimal Duration = 30, int Fps = 60,
 // Numeric values match style.x in web.comp.hlsl.
 enum WebPalette { Classic, Adaptive, Density, Velocity, Violet }
 
-readonly record struct WebAppearance(WebPalette Palette, float Sharpness = .5f,
-    float Glow = .5f, float TemporalSmoothing = 0)
+readonly record struct WebAppearance(WebPalette Palette, float Sharpness = .6f,
+    float Glow = .2f, float TemporalSmoothing = 0, float Highlights = .8f)
 {
     public static readonly WebAppearance Live = new(WebPalette.Classic);
     public static readonly WebAppearance Movie = new(WebPalette.Adaptive);
@@ -58,7 +58,8 @@ sealed record ImageConfig(int Width = 1920, int Height = 1080, float? Exposure =
     string? Color = null, float? ParticleSize = null, bool Hud = false,
     int Supersampling = 1, float MotionBlur = 0,
     float? ShellRadius = null, float? ShellThickness = null, float? FilamentEmphasis = null,
-    string? Palette = null, float? Sharpness = null, float? Glow = null, float? TemporalSmoothing = null)
+    string? Palette = null, float? Sharpness = null, float? Glow = null, float? TemporalSmoothing = null,
+    float? Highlights = null)
 {
     public static ImageConfig From(int width, int height, float exposure, bool hud, Camera camera,
         float depth, int color, float particleSize, WebAppearance? appearance = null)
@@ -69,7 +70,8 @@ sealed record ImageConfig(int Width = 1920, int Height = 1080, float? Exposure =
         var image = new ImageConfig(width, height, exposure, camera.View.ToString().ToLowerInvariant(),
             Slice: camera.Slice, Hud: hud, Palette: look.Name, TemporalSmoothing: look.TemporalSmoothing,
             Sharpness: look.Palette == WebPalette.Classic ? null : look.Sharpness,
-            Glow: look.Palette == WebPalette.Classic ? null : look.Glow);
+            Glow: look.Palette == WebPalette.Classic ? null : look.Glow,
+            Highlights: look.Palette == WebPalette.Classic ? null : look.Highlights);
         if (camera.View == WebView.Shell)
             return image with
             {

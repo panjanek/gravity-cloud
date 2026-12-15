@@ -34,9 +34,12 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
           --disk-radius 5.2 --disk-thickness 0.045 --disk-tilt 14 --disk-azimuth 55
           --disk-spin 1 --spin-steps 9 (0–96 reference steps, 0 for instant)
           --disk-light 1 --web-light 0.035
+          --fine-light 0.7    Fine-density lighting in tracked, refined Shell view
+          --local-damping 0..4 (default 0) --limit-density on|off
+          --cooling-step N (spin + 32 reference steps) --cooling-ramp 16 (0–256)
           --mode web --n 262144|1000000|2097152|4096000|8000000|16000000|32000000|64000000 --mesh 128|256
           --palette classic|adaptive|density|velocity|violet (live default classic)
-          --sharpness 0.5 --glow 0.5 --temporal-smoothing 0   Range 0 to 1
+          --sharpness 0.6 --glow 0.2 --highlights 0.8 --temporal-smoothing 0   Range 0 to 1
           --field 64|128|256 --contrast 0.060    Defaults to mesh 128 and field 64
           --slice-mode fixed|volume|follow|shell --radius 0.8 --slice 0.5 --depth 0.14
           --shell-radius 0.836 --shell-thickness 0.08332 --filament-emphasis 1
@@ -109,6 +112,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 case "--palette": look = look with { Palette = WebAppearance.Parse(Next()) }; styleOptions = true; break;
                 case "--sharpness": look = look with { Sharpness = float.Parse(Next()) }; styleOptions = true; break;
                 case "--glow": look = look with { Glow = float.Parse(Next()) }; styleOptions = true; break;
+                case "--highlights": look = look with { Highlights = float.Parse(Next()) }; styleOptions = true; break;
                 case "--temporal-smoothing": look = look with { TemporalSmoothing = float.Parse(Next()) }; styleOptions = true; break;
                 case "--shell-thickness": shell = shell with { Thickness = float.Parse(Next()) }; shellOptions = true; break;
                 case "--filament-emphasis": shell = shell with { Emphasis = float.Parse(Next()) }; shellOptions = true; break;
@@ -187,14 +191,15 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
             if (view == WebView.Shell && args.Contains("--radius"))
                 throw new ArgumentException("Use --shell-radius for Shell. The --radius option controls Volume.");
             shell.Validate();
-            if (args.Contains("--sharpness") || args.Contains("--glow"))
+            if (args.Contains("--sharpness") || args.Contains("--glow") || args.Contains("--highlights"))
             {
                 if (!args.Contains("--palette")) look = look with { Palette = WebPalette.Adaptive };
                 if (look.Palette == WebPalette.Classic)
-                    throw new ArgumentException("Sharpness and glow require a non-classic palette.");
+                    throw new ArgumentException("Sharpness, glow and highlight compression require a non-classic palette.");
             }
-            if (!(look.Sharpness is >= 0 and <= 1 && look.Glow is >= 0 and <= 1 && look.TemporalSmoothing is >= 0 and <= 1))
-                throw new ArgumentException("Sharpness, glow and temporal smoothing must be between 0 and 1.");
+            if (!(look.Sharpness is >= 0 and <= 1 && look.Glow is >= 0 and <= 1 &&
+                  look.Highlights is >= 0 and <= 1 && look.TemporalSmoothing is >= 0 and <= 1))
+                throw new ArgumentException("Sharpness, glow, highlights and temporal smoothing must be between 0 and 1.");
             if (!args.Contains("--exposure")) exposure = Camera.DefaultWebExposure;
             web = new(count ?? WebSettings.DefaultCount, seed, contrast, resolution, layout == "glass", mesh, field, galaxy);
             if (!WebSettings.Counts.Contains(web.Count) || !(contrast is >= 0.025 and <= 0.2)

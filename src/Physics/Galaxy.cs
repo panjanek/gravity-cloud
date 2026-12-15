@@ -7,7 +7,8 @@ sealed record GalaxySettings(int? BirthStep = null, int Halo = 1, float[]? Ancho
     int Tracers = 196608, float DiskRadius = 5.2f, float Thickness = 0.045f,
     float Tilt = 14, float Azimuth = 55, float Spin = 1,
     float WebLight = 0.035f, float DiskLight = 1, bool Refine = true, bool Follow = true,
-    string RotationSource = "tracers", int SpinSteps = 9)
+    string RotationSource = "tracers", int SpinSteps = 9, float FineLight = .7f,
+    float LocalDamping = 0, bool LimitDensity = false, int? CoolingStep = null, int CoolingRamp = 16)
 {
     // Files written before the halo option have a galaxy object with no source.
     // Keep those and explicit tracer options on the massless path.
@@ -20,6 +21,17 @@ sealed record GalaxySettings(int? BirthStep = null, int Halo = 1, float[]? Ancho
 
     public int Birth(int resolution) => BirthStep ?? (int)Math.Round(706.0 * resolution / 512);
     public int SelectAt(int resolution) => Math.Max(0, Birth(resolution) - 96 * resolution / 512);
+    public int CoolAt(int resolution) => CoolingStep ?? Birth(resolution) + 32 * resolution / 512;
+
+    // Rate per unit log(a). The integrator converts it into a per-substep loss.
+    public float CoolingRate(double step, int resolution)
+    {
+        double elapsed = step - CoolAt(resolution);
+        if (LocalDamping == 0 || elapsed < 0) return 0;
+        if (CoolingRamp == 0) return LocalDamping;
+        float u = (float)Math.Min(1, elapsed * 512 / (CoolingRamp * resolution));
+        return LocalDamping * (u*u*(3 - 2*u));
+    }
 
     // Measure the ramp in reference steps so changing integration accuracy
     // does not change the duration at a given expansion rate.
@@ -34,7 +46,8 @@ sealed record GalaxySettings(int? BirthStep = null, int Halo = 1, float[]? Ancho
 
     public static bool IsOption(string key) => key is "--birth-step" or "--halo" or "--anchor" or "--tracers" or "--disk-radius" or "--disk-thickness"
         or "--disk-tilt" or "--disk-azimuth" or "--disk-spin" or "--web-light" or "--disk-light" or "--refine" or "--follow"
-        or "--rotation-source" or "--spin-steps";
+        or "--rotation-source" or "--spin-steps" or "--fine-light" or "--local-damping"
+        or "--limit-density" or "--cooling-step" or "--cooling-ramp";
 
     public GalaxySettings WithOption(string key, string value)
     {
@@ -51,6 +64,11 @@ sealed record GalaxySettings(int? BirthStep = null, int Halo = 1, float[]? Ancho
             "--disk-thickness" => this with { Thickness = float.Parse(value) },
             "--disk-spin" => this with { Spin = float.Parse(value) },
             "--spin-steps" => this with { SpinSteps = int.Parse(value) },
+            "--fine-light" => this with { FineLight = float.Parse(value) },
+            "--local-damping" => this with { LocalDamping = float.Parse(value) },
+            "--limit-density" => this with { LimitDensity = Toggle() },
+            "--cooling-step" => this with { CoolingStep = int.Parse(value) },
+            "--cooling-ramp" => this with { CoolingRamp = int.Parse(value) },
             "--disk-tilt" => this with { Tilt = float.Parse(value) },
             "--disk-azimuth" => this with { Azimuth = float.Parse(value) },
             "--web-light" => this with { WebLight = float.Parse(value) },
@@ -67,6 +85,12 @@ sealed record GalaxySettings(int? BirthStep = null, int Halo = 1, float[]? Ancho
             throw new ArgumentException("Choose halo or tracers for the rotation source.");
         if (SpinSteps is < 0 or > 96)
             throw new ArgumentException("Choose 0–96 reference steps for spin-up.");
+        if (!(FineLight is >= 0 and <= 1))
+            throw new ArgumentException("Fine light must be between 0 and 1.");
+        if (!(LocalDamping is >= 0 and <= 4) || CoolingRamp is < 0 or > 256)
+            throw new ArgumentException("Choose local damping from 0 to 4 and a cooling ramp of 0–256 reference steps.");
+        if (CoolAt(resolution) < Birth(resolution) || CoolAt(resolution) > 12 * resolution)
+            throw new ArgumentException("Start cooling at or after spin and within twelve reference epochs.");
         if (Birth(resolution) <= 96 * resolution / 512 || Birth(resolution) > 10 * resolution)
             throw new ArgumentException("Choose a rotation step after the tracking interval and within ten reference epochs.");
         if (Halo is < 1 or > 4 || Anchor != null && (Anchor.Length != 3 || Anchor.Any(v => !(v >= 0 && v <= 1))))

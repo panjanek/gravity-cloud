@@ -29,7 +29,7 @@ cbuffer Uniforms : register(b0, space2) {
 #ifdef project
     float4 layer; // xyz from projection pivot to visibility center, w = histogram gain
 #else
-    float4 sampling; // x = transition to disk filter, y = its radius, w = tracers visible
+    float4 sampling; // x = transition to disk filter, y = radius, z = highlight roll-off, w = tracers visible
 #endif
     float4 style; // WebPalette, sharpness, glow, previous-frame weight
     float4 forward; // viewing direction, w = inverse spin radius in mesh cells
@@ -113,6 +113,17 @@ void sampleDensity(uint2 id : SV_DispatchThreadID) {
     uint i = particleIndex(id);
     if(i>=count) return;
     float3 x=particles[i].xyz;
+#ifdef LOCAL
+    // Keep parent density for the surrounding shell and the color channels.
+    // Never sample a periodic copy of the small refinement patch.
+    float3 d=x-meshOffset.xyz;
+    d-=decay*round(d/decay);
+    if (dot(d,d)>=14*14) {
+        particles[count+i].w=0;
+        return;
+    }
+    x*=dt;
+#endif
     uint3 base=(uint3)floor(x);
     float3 t=frac(x);
     float mass=0;
@@ -120,7 +131,12 @@ void sampleDensity(uint2 id : SV_DispatchThreadID) {
         uint3 b=corner(j);
         mass+=weight(b,t)*field[2*cell(base+b)];
     }
+#ifdef LOCAL
+    float side=decay*dt;
+    particles[count+i].w=mass*(side*side*side/(float(count)*massUnits()));
+#else
     particles[i].w=mass*(float(S)/(float(count)*massUnits()));
+#endif
 }
 groupshared float2 sharedData[M];
 // Each X transform packs two real rows into one complex row. Each real
@@ -267,6 +283,13 @@ void project(uint2 id : SV_DispatchThreadID) {
         // Favor moderately overdense material and retain some light from knots.
         float filament = 1.9*smoothstep(0.85,5.0,rho)*(0.18+0.82/(1+rho/24));
         glow = lerp(1,filament,shell.z)/histogramDivisor();
+        if (right.w > 0 && shell.x == 0) {
+            // Only the close layer uses the fine mesh. Retain faint streams
+            // while giving compact concentrations more of the light budget.
+            float fine = particles[count+i].w;
+            float compact = .025 + .91*sqrt(fine/(fine+4100));
+            glow = lerp(glow, .12*glow + compact/histogramDivisor(), right.w);
+        }
     }
 #ifdef OFFLINE
     // At step k the stored staggered velocity is the one used for the last
@@ -467,6 +490,12 @@ void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
     if (style.x == 2) warm = rho;
     if (style.x == 3) warm = motion;
     float x = intensity*(354.0/384.0);
+    // A soft knee above the blue/amber stops preserves the contrast of
+    // faint streams. Zero restores the original ramp exactly.
+    if (sampling.z > 0 && x > 4.1) {
+        float excess = x-4.1;
+        x = 4.1 + excess/(1 + sampling.z*excess/4.7);
+    }
     float3 rgb = style.x == 4 ? violet(x) : lerp(ice(x),fire(x),warm);
     rgb += float3(.067,.061,.081)*grain + float3(.013,.016,.032)*min(2,l.w)*2*style.z;
     if (sampling.w > 0) {

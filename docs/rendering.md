@@ -51,7 +51,7 @@ Options on the command line override JSON regardless of order. All relative path
 | Purpose | Command-line arguments | JSON fields |
 |---|---|---|
 | Scene | `--mode cloud\|web\|galaxy`, `--n`, `--seed` | `simulation.mode`, `particles`, `seed` |
-| [Galaxy](galaxy.md) | `--rotation-source halo\|tracers`, `--halo`, `--anchor`, `--birth-step`, `--spin-steps`, `--refine`, `--follow`, `--tracers`, disk and light options | `simulation.galaxy` |
+| [Galaxy](galaxy.md) | `--rotation-source halo\|tracers`, `--halo`, `--anchor`, `--birth-step`, `--spin-steps`, `--refine`, `--follow`, `--tracers`, `--local-damping`, `--cooling-step`, `--cooling-ramp`, `--limit-density`, `--fine-light`, disk and light options | `simulation.galaxy` |
 | GPU API | `--backend auto\|direct3d12\|vulkan\|metal` | top-level `backend` |
 | Web | `--layout`, `--mesh`, `--field`, `--contrast`, `--steps-to-one` | `simulation.layout`, `gravityMesh`, `initialField`, `initialContrast`, `stepsToOne` |
 | Cloud | `--preset`, `--compute`, `--solver`, `--theta`, `--epsilon`, `--dt`, `--workers` | same names in `simulation` |
@@ -59,7 +59,7 @@ Options on the command line override JSON regardless of order. All relative path
 | Image | `--size 1920x1080`, `--exposure`, `--hud`, `--no-hud` | `render.width`, `height`, `exposure`, `hud` |
 | Web view | `--view volume\|fixed\|follow\|shell`, `--radius`, `--slice`, `--depth` | `render.view`, `radius`, `slice`, `depth` |
 | Shell | `--shell-radius`, `--shell-thickness`, `--filament-emphasis` | `render.shellRadius`, `shellThickness`, `filamentEmphasis` |
-| Web and Galaxy appearance | `--palette`, `--sharpness`, `--glow`, `--temporal-smoothing` | `render.palette`, `sharpness`, `glow`, `temporalSmoothing` |
+| Web and Galaxy appearance | `--palette`, `--sharpness`, `--glow`, `--highlights`, `--temporal-smoothing` | `render.palette`, `sharpness`, `glow`, `highlights`, `temporalSmoothing` |
 | Cloud appearance | `--color`, `--particle-size` | `render.color`, `particleSize` |
 | Camera | `--camera`, `--interpolation`, `--orbit-degrees` | `camera.preset`, `interpolation`, `orbitDegrees`, optional `keyframes` |
 | Destination | `--out`, `--resume` | `output.directory`, `resume` |
@@ -78,7 +78,7 @@ The CLI uses **Adaptive** for Web and Galaxy jobs that omit the palette. The liv
 
 These are illustrative colors. The simulation tracks collisionless matter and does not model gas temperature. Adaptive tracks the gradual change in halo velocity. Only with `--spin-steps 0` does it ease the velocity tint down and back up inside the halo over three expansion steps at the default resolution. This prevents a one-frame color jump. Velocity always shows the instantaneous motion.
 
-Non-classic palettes mix subpixel points, a 3×3 fine layer, a 13×13 diffuse layer and a wider glow. Use **Sharpness** (`0–1`, default `0.5`) to control point detail and **Diffuse glow** (`0–1`, default `0.5`) for soft light. Classic keeps its original spatial filter and does not accept those two controls.
+Non-classic palettes mix subpixel points, a 3×3 fine layer, a 13×13 diffuse layer and a wider glow. **Sharpness** (default `0.6`) controls point detail. **Diffuse glow** (default `0.2`) adds light around each structure. **Soften peaks** (`highlights`, default `0.8`) compresses the brightest part of the palette to retain color in dense cores. These three settings accept 0–1. Classic keeps its original spatial filter and does not accept them. For the previous look use `--sharpness 0.5 --glow 0.5 --highlights 0` and in Galaxy add `--fine-light 0`.
 
 **Frame blend** (`temporalSmoothing`, `0–1`, default `0`) works with all five palettes. At 1, each image averages the current and previous unfiltered frames. At 0, there is no blending. The first frame always stands alone. Preview and resume render the preceding frame when needed without saving it. The HUD is drawn after blending. This filter is independent of the reserved `motionBlur` setting.
 
@@ -100,11 +100,19 @@ dotnet run -c Release --project cli -- render --config examples/retribution-32m-
 
 The full 1080p cut uses the same camera and timeline as the 720p example. The original halo starts spinning at step 706 and reaches full strength over nine reference steps, about four seconds on screen. The command writes 4,770 frames and saves the resolved settings in the output folder's `config.json`. Run it again to resume an interrupted render.
 
+The [local damping preset](../examples/retribution-64m-local-1080p.json) uses the same timeline and camera. At step 738 (1:35), local damping begins a smooth 16-step ramp to rate 2. Density suppression stays off. The new lighting uses 70% fine density and 80% highlight compression. See [Cooling and light](galaxy.md#cooling-and-light) for the controls.
+
+```sh
+dotnet run -c Release --project cli -- render --config examples/retribution-64m-local-1080p.json
+```
+
+For the previous 64M version without cooling, run
+
 ```sh
 dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --n 64000000 --size 1920x1080 --out renders/retribution-64m-adaptive-1080p --resume
 ```
 
-Add music separately with FFmpeg using a local copy of *Retribution* by Mehul Choudhary. The following command preserves the 30 fps timing and adds short opening and closing fades. Generated frames, music and movies stay outside Git.
+Add music separately with FFmpeg using a local copy of *Retribution* by Mehul Choudhary. The following command preserves the 30 fps timing and adds short opening and closing fades. For the new cut, replace both occurrences of `64m-adaptive-1080p` with `64m-local-1080p`. Generated frames, music and movies stay outside Git.
 
 ```sh
 ffmpeg -n -framerate 30 -i renders/retribution-64m-adaptive-1080p/frame-%06d.png -i "retribution-by-mehul-choudhary.mp3" -map 0:v:0 -map 1:a:0 -t 159 -vf "format=gbrp,fade=t=in:s=0:n=20,fade=t=out:s=4734:n=35,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" -c:v libx264 -preset medium -crf 13 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -af "aresample=48000,volume=-6.5dB,afade=t=out:st=157.8:d=1.2" -c:a aac -b:a 320k -movflags +faststart -metadata title="Cosmic Web - From Glass to Galaxy | Retribution - 64M Adaptive" -metadata comment="Music by Mehul Choudhary - Retribution" renders/glass-to-galaxy-retribution-64m-adaptive-1080p.mp4

@@ -29,6 +29,56 @@ public class GalaxyTests
     }
 
     [Test]
+    public void CoolingAndFineLightRoundTripAndRespectOverrides()
+    {
+        var defaults = Request().Options.Web!.Galaxy!;
+        Assert.That(defaults.LocalDamping, Is.Zero);
+        Assert.That(defaults.CoolAt(512), Is.EqualTo(738));
+        var job = Request("--local-damping","2","--cooling-step","745","--cooling-ramp","21",
+            "--limit-density","on","--fine-light","0.2","--highlights","0.45");
+        string file = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(file, job.Config.Serialize());
+            var second = RenderRequest.Parse(["render","--config",file,"--cooling-step","760","--limit-density","off"]);
+            Assert.That(second.Options.Web!.Galaxy, Is.EqualTo(job.Options.Web!.Galaxy! with
+                { CoolingStep = 760, LimitDensity = false }));
+            Assert.That(second.Options.Web.Galaxy!.FineLight, Is.EqualTo(.2f));
+            Assert.That(second.Options.Web.Galaxy.LocalDamping, Is.EqualTo(2));
+            Assert.That(second.Options.Web.Galaxy.CoolingRamp, Is.EqualTo(21));
+            Assert.That(second.Options.Appearance.Highlights, Is.EqualTo(.45f));
+        }
+        finally { File.Delete(file); }
+    }
+
+    [TestCase(256)]
+    [TestCase(512)]
+    [TestCase(2048)]
+    public void CoolingRampsInExpansionTime(int resolution)
+    {
+        var g = new GalaxySettings(LocalDamping: 2);
+        int start = g.CoolAt(resolution);
+        Assert.That(start, Is.EqualTo(738*resolution/512));
+        Assert.That(g.CoolingRate(start-1, resolution), Is.Zero);
+        Assert.That(g.CoolingRate(start, resolution), Is.Zero);
+        Assert.That(g.CoolingRate(start+8*resolution/512, resolution), Is.EqualTo(1));
+        Assert.That(g.CoolingRate(start+16*resolution/512, resolution), Is.EqualTo(2));
+        Assert.That((g with { CoolingRamp = 0 }).CoolingRate(start, resolution), Is.EqualTo(2));
+    }
+
+    [TestCase("--fine-light", "1.1")]
+    [TestCase("--highlights", "-1")]
+    [TestCase("--local-damping", "NaN")]
+    [TestCase("--local-damping", "5")]
+    [TestCase("--cooling-step", "705")]
+    [TestCase("--cooling-ramp", "-1")]
+    [TestCase("--limit-density", "sometimes")]
+    public void RejectsInvalidCoolingOrLighting(string key, string value)
+    {
+        Assert.Throws<ArgumentException>(() => Request(key,value));
+    }
+
+    [Test]
     public void DiskOptionsRoundTripAndCanBeOverridden()
     {
         string file = Path.GetTempFileName();
@@ -207,6 +257,69 @@ public class GalaxyTests
             Assert.That(impulse.Length(), Is.LessThanOrEqualTo(1e-5f*total));
             if (spin != 0) Assert.That(torque*spin, Is.Positive);
         }
+    }
+
+    [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public unsafe void GpuGalaxyCoolingIsLocalAndFineLightDoesNotAffectMotion()
+    {
+        Renderer.Check(SDL.SDL3.SDL_Init(SDL.SDL_InitFlags.SDL_INIT_VIDEO));
+        string path = Path.Combine(TestContext.CurrentContext.WorkDirectory, "test-cooling.png");
+        try
+        {
+            var o = Request("--steps-to-one","256","--birth-step","50","--cooling-step","51",
+                "--cooling-ramp","0","--disk-spin","0","--n","262144","--layout","lattice",
+                "--size","320x180","--backend", Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto").Options;
+            using var renderer = new Renderer(null,o,offline:true);
+            using var web = renderer.CreateWeb(o.Web!);
+            // A small dense core in a uniform lattice. Avoid collapsing the
+            // whole box onto one mesh site, which violates the drift limit.
+            int n = web.Settings.Count;
+            const int core = 128;
+            var seed = new Vector4[2*n];
+            for (int i = 0; i < n; i++)
+            {
+                seed[i] = new(1+2*(i%64),1+2*(i/64%64),1+2*(i/4096),1);
+                if (i >= core) continue;
+                seed[i] = new(64,64,64,1);
+                seed[n+i] = new(0,i%2 == 0 ? .02f : -.02f,0,0);
+            }
+            web.Initialize(seed);
+            var g = web.Settings.Galaxy!;
+            var camera = o.WebCamera();
+            byte[] Frame()
+            {
+                renderer.DrawWeb(web,0,camera,o.Depth,1f,path);
+                return File.ReadAllBytes(path);
+            }
+            Vector4[] FirstTick()
+            {
+                web.AdvanceGalaxy(51+web.Tick, default);
+                var result = new Vector4[n];
+                web.ReadVelocities(result);
+                return result;
+            }
+            web.AdvanceTo(51);
+            var lit = Frame();
+            Assert.That(web.ChangeGalaxy(g with { FineLight = 0 }), Is.False);
+            Assert.That(Frame().SequenceEqual(lit), Is.False);
+            var baseline = FirstTick();
+            web.Rewind();
+            web.AdvanceTo(51);
+            var strong = g with { LocalDamping = 2 };
+            Assert.That(web.ChangeGalaxy(strong), Is.False);
+            Assert.That(Frame().SequenceEqual(lit), Is.True);
+            var cooled = FirstTick();
+            Assert.That(cooled.AsSpan(3*n/4).SequenceEqual(baseline.AsSpan(3*n/4)), Is.True);
+            Assert.That(cooled.AsSpan(0,core).SequenceEqual(baseline.AsSpan(0,core)), Is.False);
+            web.Rewind();
+            web.AdvanceTo(51);
+            Assert.That(FirstTick().AsSpan().SequenceEqual(cooled), Is.True,
+                "Rendering the fine mesh must not change any subsequent kick.");
+            Assert.That(web.ChangeGalaxy(strong with { LimitDensity = true }), Is.True);
+            web.AdvanceTo(51);
+            Assert.That(FirstTick().AsSpan(0,core).SequenceEqual(baseline.AsSpan(0,core)), Is.True);
+        }
+        finally { File.Delete(path); SDL.SDL3.SDL_Quit(); }
     }
 
     [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
