@@ -368,7 +368,6 @@ unsafe sealed partial class WebMesh
         uint visible = Math.Min(ActiveTracers, (uint)Math.Round(Galaxy.SpinProgress(step, Settings.Resolution) * p.Count));
         if (visible == 0) return;
         p.Decay = visible;
-        p.Axis = web.Style.X == 0 ? 1u : 3u; // separate from velocity and density
         if (camera.View == WebView.Shell && Galaxy.Follow)
         {
             p.Center = new(camera.Pivot, .23f);

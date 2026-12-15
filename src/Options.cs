@@ -37,7 +37,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
           --fine-light 0.7    Fine-density lighting in tracked, refined Shell view
           --local-damping 0..4 (default 0) --limit-density on|off
           --cooling-step N (spin + 32 reference steps) --cooling-ramp 16 (0–256)
-          --mode web --n 262144|1000000|2097152|4096000|8000000|16000000|32000000|64000000|128000000 --mesh 128|256
+          --mode web --n 262144|1000000|2097152|4096000|8000000|16000000|32000000|64000000|128000000|256000000 --mesh 128|256
           --palette classic|adaptive|density|velocity|violet (live default classic)
           --sharpness 0.6 --glow 0.2 --highlights 0.8 --temporal-smoothing 0   Range 0 to 1
           --field 64|128|256 --contrast 0.060    Defaults to mesh 128 and field 64

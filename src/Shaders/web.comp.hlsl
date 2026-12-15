@@ -14,6 +14,8 @@
 RWStructuredBuffer<float4> particles : register(u1, space1);
 RWStructuredBuffer<float4> velocities : register(u2, space1);
 RWStructuredBuffer<uint> field : register(u0, space1);
+#else
+StructuredBuffer<uint> field : register(t0, space0);
 #endif
 cbuffer Uniforms : register(b0, space2) {
     uint count, axis;
@@ -41,16 +43,40 @@ cbuffer Uniforms : register(b0, space2) {
     float4 meshOffset; // xyz in cells, w = +1 for gravity or -1 for glass
 #endif
 };
-// Even if all particles land in one cell, mass stays below 2^32.
+// Preserve the original scales through 128M. At 256M use the full ten
+// fractional bits for both CIC and projected light, including faint tints.
+bool wideSums() { return count > 128000000; }
 uint massUnits() {
+    if (wideSums()) return 1024;
     if (count > 64000000) return 32;
     if (count > 32000000) return 64;
     if (count > 16000000) return 128;
     if (count > 8000000) return 256;
     return count >= 4194304 ? 512 : 1024;
 }
+// Each low-word addition returns its unique predecessor. Only a wrap
+// needs another atomic, and readers run in a separate pass after all carries.
+#ifndef shade
+void addSum(uint at, uint amount) {
+    if (!wideSums()) {
+        InterlockedAdd(field[at],amount);
+        return;
+    }
+    uint prior;
+    InterlockedAdd(field[at],amount,prior);
+    if (prior + amount < prior) InterlockedAdd(field[at+1],1);
+}
+#endif
+float readSum(uint at) {
+    float value = float(field[at]);
+    if (wideSums()) value += 4294967296.0 * float(field[at+1]);
+    return value;
+}
 uint particleIndex(uint2 id) { return id.x + id.y * (32768 * 128); }
 #if defined(project) || defined(shade)
+// Interleaved low/high pairs when wide. The optional disk starts at the
+// plane supplied in axis and uses its own (small) tracer count.
+uint lightIndex(uint index) { return wideSums() ? 2*index : index; }
 // Keep one particle's contribution within the existing fixed-point budget
 // even at the peak of a thin shell. Restore the units before filtering.
 float histogramDivisor() { return max(1.0, 1.9*(shell.w+0.13)); }
@@ -105,7 +131,8 @@ void deposit(uint2 id : SV_DispatchThreadID) {
 #ifdef LOCAL
         mass=uint(round(massUnits()*weight(b,t)*mask));
 #endif
-        InterlockedAdd(field[2*cell(base+b)],mass);
+        // The second word is free until the first forward FFT.
+        addSum(2*cell(base+b),mass);
     }
 }
 // Sample the deposited 3D mass before the FFT overwrites it. Only the
@@ -131,7 +158,7 @@ void sampleDensity(uint2 id : SV_DispatchThreadID) {
     float mass=0;
     [unroll] for(uint j=0;j<8;j++){
         uint3 b=corner(j);
-        mass+=weight(b,t)*field[2*cell(base+b)];
+        mass+=weight(b,t)*readSum(2*cell(base+b));
     }
 #ifdef LOCAL
     float side=decay*dt;
@@ -155,7 +182,7 @@ float2 readComplex(uint i) {
 float2 readFFT(uint i, bool inverse) {
     if (axis != 0) return readComplex(i);
     if (!inverse) {
-        float2 mass = float2(field[2*i], field[2*(i+M)]);
+        float2 mass = float2(readSum(2*i), readSum(2*(i+M)));
         return mass * (float(S) / (float(count)*massUnits())) - 1;
     }
 
@@ -349,7 +376,7 @@ void project(uint2 id : SV_DispatchThreadID) {
                 uint amount = uint(round(contribution));
                 if (amount == 0) continue;
                 uint at = p.x + width*(p.y + axis*height);
-                InterlockedAdd(field[at], amount);
+                addSum(lightIndex(at), amount);
                 if (style.x > 0 && axis == 0) {
                     // Store bounded light-weighted velocity and log density.
                     float speed = dot(velocities[i].xyz, forward.xyz);
@@ -360,8 +387,8 @@ void project(uint2 id : SV_DispatchThreadID) {
                         shift *= 1 - spin.w * (1-smoothstep(.8,1.1,length(d)*forward.w));
                     }
                     float rho = log2(1+max(0,particles[i].w));
-                    InterlockedAdd(field[at+width*height], uint(round(amount*(.5+.5*shift))));
-                    InterlockedAdd(field[at+2*width*height], uint(round(amount*saturate(rho/12))));
+                    addSum(lightIndex(at+width*height), uint(round(amount*(.5+.5*shift))));
+                    addSum(lightIndex(at+2*width*height), uint(round(amount*saturate(rho/12))));
                 }
             }
         }
@@ -369,7 +396,6 @@ void project(uint2 id : SV_DispatchThreadID) {
 }
 #else
 RWTexture2D<float4> screen : register(u0, space1);
-StructuredBuffer<uint> histogram : register(t0, space0);
 RWStructuredBuffer<uint> history : register(u1, space1);
 void writePixel(uint2 xy, float3 rgb) {
     rgb = saturate(rgb);
@@ -441,11 +467,11 @@ void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
     uint plane = width*height;
     for (int j=t.y; j<48; j+=16)
         for (int i=t.x; i<48; i+=16)
-            light[j][i] = histogram[pixel(origin + int2(i,j) - 16)];
+            light[j][i] = readSum(lightIndex(pixel(origin + int2(i,j) - 16)));
     for (int j=t.y; j<28; j+=16)
         for (int i=t.x; i<28; i+=16) {
             uint at = pixel(origin + int2(i,j) - 6);
-            tint[j][i] = float2(histogram[at+plane],histogram[at+2*plane]);
+            tint[j][i] = float2(readSum(lightIndex(at+plane)),readSum(lightIndex(at+2*plane)));
         }
     GroupMemoryBarrierWithGroupSync();
     for (int row=t.y; row<48; row+=16) {
@@ -458,7 +484,7 @@ void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
         float4 sum = 0;
         [unroll] for (int x=0; x<13; x++) {
             float disk = 0;
-            if (sampling.w > 0) disk = histogram[pixel(origin + int2(t.x+x,row) - 6) + 3*plane];
+            if (sampling.w > 0) disk = field[pixel(origin + int2(t.x+x,row) - 6) + axis*plane];
             sum += (7-abs(x-6))*float4(light[row+10][t.x+x+10], tint[row][t.x+x], disk);
         }
         diffuseRows[row][t.x] = sum/49;
@@ -549,9 +575,9 @@ void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
             int2 p = clamp(int2(group * 16) + int2(i,j) - halo, 0, int2(width,height)-1);
 #ifdef GALAXY
             uint at = p.x + width*p.y;
-            tile[j][i] = float2(histogram[at], histogram[at + width*height]);
+            tile[j][i] = float2(readSum(lightIndex(at)), field[at + axis*width*height]);
 #else
-            tile[j][i] = histogram[p.x + width*p.y];
+            tile[j][i] = readSum(lightIndex(p.x + width*p.y));
 #endif
         }
     }

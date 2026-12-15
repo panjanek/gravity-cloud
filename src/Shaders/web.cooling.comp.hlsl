@@ -46,7 +46,7 @@ void main(uint2 id:SV_DispatchThreadID) {
     } else {
         uint n = field[b+3];
         if (n <= 1) return;
-        float3 mean = float3(sumVelocity(b),sumVelocity(b+1),sumVelocity(b+2))/(32*n);
+        float3 mean = float3(sumVelocity(b),sumVelocity(b+1),sumVelocity(b+2))/(32.0*float(n));
         float weight = strength;
         if (offset.w > 0) weight *= 1-smoothstep(1024.0,8192.0,n*offset.w);
         velocities[i].xyz = lerp(v,mean,weight);

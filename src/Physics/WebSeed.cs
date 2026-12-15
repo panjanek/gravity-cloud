@@ -12,9 +12,12 @@ sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.Def
     public static readonly int[] Meshes = [128, 256];
     public static readonly int[] Fields = [64, 128, 256];
     public static readonly int[] LatticeCounts = [262144, 1000000, 2097152, 4096000, 8000000];
-    public static readonly int[] Counts = [.. LatticeCounts, 16_000_000, 32_000_000, 64_000_000, 128_000_000];
+    public static readonly int[] Counts = [.. LatticeCounts, 16_000_000, 32_000_000, 64_000_000, 128_000_000, 256_000_000];
     public static readonly int[] Resolutions = [256, 512, 1024, 2048];
     public int UploadCount => Count > 8_000_000 ? 500_000 : Count;
+    public uint ParticleBufferBytes => checked((uint)Count * 16);
+    // Must match wideSums() in web.comp.hlsl. The FFT already has two words per cell.
+    public uint HistogramWordsPerChannel => Count > 128_000_000 ? 2u : 1u;
 
     // Resolution counts steps from a = 1/40 to a = 1, independent of when playback stops.
     public double StepSize => Math.Log(40) / Resolution;

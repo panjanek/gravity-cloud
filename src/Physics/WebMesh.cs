@@ -60,10 +60,9 @@ unsafe sealed partial class WebMesh : IDisposable
         Settings = settings;
         try
         {
-            // Separate float4 arrays keep each binding below 2 GiB even at 128M.
-            uint bytes = checked(Count * 16);
-            positions = Buffer(bytes);
-            velocities = Buffer(bytes);
+            // Separate float4 arrays fit SDL's uint byte sizes even at 256M.
+            positions = Buffer(settings.ParticleBufferBytes);
+            velocities = Buffer(settings.ParticleBufferBytes);
             SDL_GPUTransferBufferCreateInfo upload = new()
             {
                 size = (uint)BlockSize * 32,
@@ -209,7 +208,7 @@ unsafe sealed partial class WebMesh : IDisposable
                     glassCache.Remove(key);
             }
             glass = CreateGlass(progress);
-            // A forward-only movie can release the sorted glass (1.536 GB at 128M).
+            // A forward-only movie can release the sorted glass (3.072 GB at 256M).
             if (!offline || BlockSize == Count) glassCache.Add(Settings.Count, glass);
         }
         SetMesh((uint)Settings.Mesh);
@@ -412,10 +411,10 @@ unsafe sealed partial class WebMesh : IDisposable
         if (tracking) camera = FrameGalaxy(camera, sampleStep, ref exposure, out diskLight, out halo);
         // Reuse FFT storage for the projected histogram. Round up the last clear group.
         bool adaptive = Appearance.Palette != WebPalette.Classic;
-        uint channels = (adaptive ? 3u : 1u) + (diskLight > 0 ? 1u : 0u);
-        uint pixelsNeeded = checked(width * height * channels);
-        uint alignment = pixelsNeeded > 65535 * 256 ? GroupsPerRow * 256 : 256;
-        uint words = (pixelsNeeded + alignment - 1) & ~(alignment - 1);
+        uint webPlanes = (adaptive ? 3u : 1u) * Settings.HistogramWordsPerChannel;
+        uint wordsNeeded = checked(width * height * (webPlanes + (diskLight > 0 ? 1u : 0u)));
+        uint alignment = wordsNeeded > 65535 * 256 ? GroupsPerRow * 256 : 256;
+        uint words = checked(wordsNeeded + alignment - 1) & ~(alignment - 1);
         EnsureCapacity(words);
         float pixels = height / camera.ViewHeight;
         Vector3 normal = camera.SliceNormal;
@@ -502,6 +501,8 @@ unsafe sealed partial class WebMesh : IDisposable
         Dispatch(cmd, Kernel.ClearGrid, words / 256);
         if (halo.Blend > 0) ProjectApproach(cmd, camera.Pivot, shellCenter, halo, ref p);
         else Dispatch(cmd, Kernel.Project, (Count + 127) / 128, p);
+        // Tracers always use a single word, after all the web channels.
+        p.Axis = webPlanes;
         if (diskLight > 0) ProjectDisk(cmd, camera, pixels, diskLight, sampleStep, ref p);
         p.Layer = default; // This uniform now holds the filter settings.
         // The disk takes the second filter channel at birth. Ease the web

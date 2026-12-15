@@ -1,6 +1,6 @@
 // Reuse the FFT buffer between solves. The first 1025 words hold radial
 // counts, then bulk velocity and net kick. Each group writes one partial
-// above word 2048. At 128M this uses 4,002,048 of the 5*128^3 words.
+// above word 2048. At 256M this uses 8,002,048 of the 5*128^3 words.
 RWStructuredBuffer<uint> field : register(u0, space1);
 RWStructuredBuffer<float4> particles : register(u1, space1);
 RWStructuredBuffer<float4> velocities : register(u2, space1);

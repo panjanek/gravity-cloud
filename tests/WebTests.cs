@@ -11,12 +11,23 @@ public class WebTests
     [TestCase(32_000_000)]
     [TestCase(64_000_000)]
     [TestCase(128_000_000)]
+    [TestCase(256_000_000)]
     public void LargeCountsRequireGlass(int n)
     {
         var args = new[] { "--mode", "galaxy", "--n", n.ToString() };
         Assert.That(Options.Parse(args).Web!.Count, Is.EqualTo(n));
         Assert.That(Options.Parse(args).Web!.UploadCount, Is.EqualTo(500_000));
         Assert.Throws<ArgumentException>(() => Options.Parse([..args, "--layout", "lattice"]));
+    }
+
+    [TestCase(128_000_000, 2_048_000_000u, 1u)]
+    [TestCase(256_000_000, 4_096_000_000u, 2u)]
+    public void LargeGlassUsesUnsignedBufferSizesAndMatchingHistogramWidth(int count, uint bytes, uint words)
+    {
+        var settings = new WebSettings(count, 42);
+        Assert.That(settings.HistogramWordsPerChannel, Is.EqualTo(words));
+        Assert.That(settings.ParticleBufferBytes, Is.EqualTo(bytes));
+        Assert.Throws<OverflowException>(() => _ = (settings with { Count = 1 << 28 }).ParticleBufferBytes);
     }
 
     [Test]

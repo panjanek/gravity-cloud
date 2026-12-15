@@ -541,7 +541,7 @@ partial class ConfigWindow
         c.DrawRoundRect(box, 9, 9, paint);
         Stroke(Line);
         c.DrawRoundRect(box, 9, 9, paint);
-        if (glass) Text("128M needs ~4 GiB on GPU", 196, box.Bottom - 13, 12, Muted);
+        if (glass) Text("256M needs ~8 GiB on GPU", 196, box.Bottom - 13, 12, Muted);
         for (int i = 0; i < counts.Length; ++i)
         {
             float y = 353 + i*35;
