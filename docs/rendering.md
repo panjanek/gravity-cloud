@@ -82,7 +82,7 @@ Non-classic palettes mix subpixel points, a 3×3 fine layer, a 13×13 diffuse la
 
 **Frame blend** (`temporalSmoothing`, `0–1`, default `0`) works with all five palettes. At 1, each image averages the current and previous unfiltered frames. At 0, there is no blending. The first frame always stands alone. Preview and resume render the preceding frame when needed without saving it. The HUD is drawn after blending. This filter is independent of the reserved `motionBlur` setting.
 
-Glass supports 16M, 32M, 64M, 128M and 256M particles. Lattice uses perfect cubes through 8M. The [Retribution example](../examples/retribution-32m-720p.json) uses 32M particles with the 128³ gravity mesh, 64³ initial field, local gravity refinement and a continuous orbit. To preview the same seven timestamps at 720p, then render the remaining frames, run
+Glass supports 16M, 32M, 64M, 128M, 256M and 512M particles. Lattice uses perfect cubes through 8M. The [Retribution example](../examples/retribution-32m-720p.json) uses 32M particles with the 128³ gravity mesh, 64³ initial field, local gravity refinement and a continuous orbit. To preview the same seven timestamps at 720p, then render the remaining frames, run
 
 ```sh
 dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --preview-frames 150,905,1590,1985,2662,3290,4550
@@ -117,6 +117,17 @@ dotnet run -c Release --project cli -- render --config examples/retribution-128m
 ```
 
 Use a 64-bit process and a GPU backend that supports two 4,096,000,000-byte storage buffers. The buffers together use 7.63 GiB. Glass sorting temporarily needs 2.86 GiB of system RAM. The 4K Adaptive histogram uses 192 MiB of shared scratch space with this preset. Leave headroom for the driver, render targets, readback and operating system. On an integrated GPU these allocations draw from the same physical memory.
+
+### Preview Retribution at 512M
+
+The 512M option keeps the same gravity and light precision as 256M. All particles contribute to a common mesh and image. The preset retains the same seed, exposure, timing, orbit and local damping. The new glass can change the detailed path of the tracked halo.
+
+```sh
+dotnet run -c Release --project cli -- render --config examples/retribution-128m-local-1080p.json --n 512000000 --size 1920x1080 --preview-frames 900,1500,2445,2850,4040,4769 --out renders/retribution-512m-1080p
+dotnet run -c Release --project cli -- render --config examples/retribution-128m-local-1080p.json --n 512000000 --size 3840x2160 --preview-frames 900,1500,2445,2850,4040,4769 --out renders/retribution-512m-4k
+```
+
+The eight groups of 64M particles each have a position buffer and a velocity buffer. Together the sixteen buffers require 15.26 GiB of GPU memory. Glass sorting temporarily needs a further 5.72 GiB of system RAM. Leave headroom for the operating system, driver, mesh, render targets and readback. On an integrated GPU, both allocations use system RAM. Use `--dry-run` to validate settings without allocating GPU memory.
 
 ### Render the 64M Retribution movie
 

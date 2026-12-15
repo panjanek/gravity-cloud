@@ -22,6 +22,9 @@ struct type_Uniforms
     uint applyLoss;
     float box;
     float strength;
+    uint firstParticle;
+    uint batchCount;
+    uint2 padding;
     float4 center;
     float4 offset;
 };
@@ -30,71 +33,71 @@ kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RW
 {
     do
     {
-        uint _65 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
-        if (_65 >= Uniforms.count)
+        uint _67 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        if (_67 >= Uniforms.batchCount)
         {
             break;
         }
-        float4 _72 = particles._m0[_65];
-        float3 _77 = _72.xyz - Uniforms.center.xyz;
-        float3 _86 = (_77 - (rint(_77 / float3(Uniforms.box)) * Uniforms.box)) * (128.0 / Uniforms.box);
-        if (dot(_86, _86) > 100.0)
+        float4 _74 = particles._m0[_67];
+        float3 _79 = _74.xyz - Uniforms.center.xyz;
+        float3 _88 = (_79 - (rint(_79 / float3(Uniforms.box)) * Uniforms.box)) * (128.0 / Uniforms.box);
+        if (dot(_88, _88) > 100.0)
         {
             break;
         }
-        uint3 _98 = uint3(floor(((_86 * 2.0) + float3(32.0)) + Uniforms.offset.xyz));
-        uint _106 = 8u * (_98.x + (64u * (_98.y + (64u * _98.z))));
-        float4 _108 = velocities._m0[_65];
+        uint3 _100 = uint3(floor(((_88 * 2.0) + float3(32.0)) + Uniforms.offset.xyz));
+        uint _108 = 8u * (_100.x + (64u * (_100.y + (64u * _100.z))));
+        float4 _110 = velocities._m0[_67];
         if (Uniforms.applyLoss == 0u)
         {
-            int3 _118 = int3(rint(_108.xyz * 32.0));
-            int _119 = _118.x;
-            uint _121 = uint(_119);
-            uint _122 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_106], _121, memory_order_relaxed);
-            int _128 = ((_119 < 0) ? (-1) : 0) + int((_122 + _121) < _122);
-            if (_128 != 0)
+            int3 _120 = int3(rint(_110.xyz * 32.0));
+            int _121 = _120.x;
+            uint _123 = uint(_121);
+            uint _124 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_108], _123, memory_order_relaxed);
+            int _130 = ((_121 < 0) ? (-1) : 0) + int((_124 + _123) < _124);
+            if (_130 != 0)
             {
-                uint _135 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_106 + 4u], uint(_128), memory_order_relaxed);
+                uint _137 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_108 + 4u], uint(_130), memory_order_relaxed);
             }
-            int _137 = _118.y;
-            uint _139 = uint(_137);
-            uint _140 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_106 + 1u], _139, memory_order_relaxed);
-            int _146 = ((_137 < 0) ? (-1) : 0) + int((_140 + _139) < _140);
-            if (_146 != 0)
+            int _139 = _120.y;
+            uint _141 = uint(_139);
+            uint _142 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_108 + 1u], _141, memory_order_relaxed);
+            int _148 = ((_139 < 0) ? (-1) : 0) + int((_142 + _141) < _142);
+            if (_148 != 0)
             {
-                uint _153 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_106 + 5u], uint(_146), memory_order_relaxed);
+                uint _155 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_108 + 5u], uint(_148), memory_order_relaxed);
             }
-            int _155 = _118.z;
-            uint _157 = uint(_155);
-            uint _158 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_106 + 2u], _157, memory_order_relaxed);
-            int _164 = ((_155 < 0) ? (-1) : 0) + int((_158 + _157) < _158);
-            if (_164 != 0)
+            int _157 = _120.z;
+            uint _159 = uint(_157);
+            uint _160 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_108 + 2u], _159, memory_order_relaxed);
+            int _166 = ((_157 < 0) ? (-1) : 0) + int((_160 + _159) < _160);
+            if (_166 != 0)
             {
-                uint _171 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_106 + 6u], uint(_164), memory_order_relaxed);
+                uint _173 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_108 + 6u], uint(_166), memory_order_relaxed);
             }
-            uint _174 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_106 + 3u], 1u, memory_order_relaxed);
+            uint _176 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_108 + 3u], 1u, memory_order_relaxed);
         }
         else
         {
-            uint _175 = _106 + 3u;
-            if (field._m0[_175] <= 1u)
+            uint _177 = _108 + 3u;
+            if (field._m0[_177] <= 1u)
             {
                 break;
             }
-            uint _195 = _106 + 1u;
-            uint _210 = _106 + 2u;
-            float _226 = float(field._m0[_175]);
-            float _241;
+            uint _197 = _108 + 1u;
+            uint _212 = _108 + 2u;
+            float _228 = float(field._m0[_177]);
+            float _243;
             if (Uniforms.offset.w > 0.0)
             {
-                _241 = Uniforms.strength * (1.0 - smoothstep(1024.0, 8192.0, _226 * Uniforms.offset.w));
+                _243 = Uniforms.strength * (1.0 - smoothstep(1024.0, 8192.0, _228 * Uniforms.offset.w));
             }
             else
             {
-                _241 = Uniforms.strength;
+                _243 = Uniforms.strength;
             }
-            float3 _243 = mix(_108.xyz, float3(float(int(field._m0[_106])) + (4294967296.0 * float(int(field._m0[_106 + 4u]) + int(field._m0[_106] >> 31u))), float(int(field._m0[_195])) + (4294967296.0 * float(int(field._m0[_106 + 5u]) + int(field._m0[_195] >> 31u))), float(int(field._m0[_210])) + (4294967296.0 * float(int(field._m0[_106 + 6u]) + int(field._m0[_210] >> 31u)))) / float3(32.0 * _226), float3(_241));
-            velocities._m0[_65] = float4(_243.x, _243.y, _243.z, velocities._m0[_65].w);
+            float3 _245 = mix(_110.xyz, float3(float(int(field._m0[_108])) + (4294967296.0 * float(int(field._m0[_108 + 4u]) + int(field._m0[_108] >> 31u))), float(int(field._m0[_197])) + (4294967296.0 * float(int(field._m0[_108 + 5u]) + int(field._m0[_197] >> 31u))), float(int(field._m0[_212])) + (4294967296.0 * float(int(field._m0[_108 + 6u]) + int(field._m0[_212] >> 31u)))) / float3(32.0 * _228), float3(_243));
+            velocities._m0[_67] = float4(_245.x, _245.y, _245.z, velocities._m0[_67].w);
         }
         break;
     } while(false);

@@ -19,6 +19,9 @@ struct type_Uniforms
     uint axis;
     float dt;
     float decay;
+    uint firstParticle;
+    uint batchCount;
+    uint2 padding;
     float4 meshOffset;
 };
 
@@ -26,22 +29,22 @@ kernel void main0(device type_RWStructuredBuffer_uint& field [[buffer(0)]], uint
 {
     do
     {
-        uint _49 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
-        if (_49 >= 2097152u)
+        uint _50 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        if (_50 >= 2097152u)
         {
             break;
         }
-        uint3 _57 = uint3(_49 % 128u, (_49 / 128u) % 128u, _49 / 16384u);
-        uint3 _59 = (_57 - uint3(1u, 0u, 0u)) & uint3(127u);
-        uint3 _72 = (_57 + uint3(1u, 0u, 0u)) & uint3(127u);
-        uint3 _86 = (_57 - uint3(0u, 1u, 0u)) & uint3(127u);
-        uint3 _99 = (_57 + uint3(0u, 1u, 0u)) & uint3(127u);
-        uint3 _113 = (_57 - uint3(0u, 0u, 1u)) & uint3(127u);
-        uint3 _126 = (_57 + uint3(0u, 0u, 1u)) & uint3(127u);
-        float3 _140 = float3(as_type<float>(field._m0[2u * (_59.x + (128u * (_59.y + (128u * _59.z))))]) - as_type<float>(field._m0[2u * (_72.x + (128u * (_72.y + (128u * _72.z))))]), as_type<float>(field._m0[2u * (_86.x + (128u * (_86.y + (128u * _86.z))))]) - as_type<float>(field._m0[2u * (_99.x + (128u * (_99.y + (128u * _99.z))))]), as_type<float>(field._m0[2u * (_113.x + (128u * (_113.y + (128u * _113.z))))]) - as_type<float>(field._m0[2u * (_126.x + (128u * (_126.y + (128u * _126.z))))])) * 0.75;
-        field._m0[4194304u + _49] = as_type<uint>(_140.x);
-        field._m0[6291456u + _49] = as_type<uint>(_140.y);
-        field._m0[8388608u + _49] = as_type<uint>(_140.z);
+        uint3 _58 = uint3(_50 % 128u, (_50 / 128u) % 128u, _50 / 16384u);
+        uint3 _60 = (_58 - uint3(1u, 0u, 0u)) & uint3(127u);
+        uint3 _73 = (_58 + uint3(1u, 0u, 0u)) & uint3(127u);
+        uint3 _87 = (_58 - uint3(0u, 1u, 0u)) & uint3(127u);
+        uint3 _100 = (_58 + uint3(0u, 1u, 0u)) & uint3(127u);
+        uint3 _114 = (_58 - uint3(0u, 0u, 1u)) & uint3(127u);
+        uint3 _127 = (_58 + uint3(0u, 0u, 1u)) & uint3(127u);
+        float3 _141 = float3(as_type<float>(field._m0[2u * (_60.x + (128u * (_60.y + (128u * _60.z))))]) - as_type<float>(field._m0[2u * (_73.x + (128u * (_73.y + (128u * _73.z))))]), as_type<float>(field._m0[2u * (_87.x + (128u * (_87.y + (128u * _87.z))))]) - as_type<float>(field._m0[2u * (_100.x + (128u * (_100.y + (128u * _100.z))))]), as_type<float>(field._m0[2u * (_114.x + (128u * (_114.y + (128u * _114.z))))]) - as_type<float>(field._m0[2u * (_127.x + (128u * (_127.y + (128u * _127.z))))])) * 0.75;
+        field._m0[4194304u + _50] = as_type<uint>(_141.x);
+        field._m0[6291456u + _50] = as_type<uint>(_141.y);
+        field._m0[8388608u + _50] = as_type<uint>(_141.z);
         break;
     } while(false);
 }

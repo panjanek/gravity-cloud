@@ -48,7 +48,7 @@ static class Program
             $"{selected:N0} of {t.Count:N0} frames  |  steps {t.FirstStep:0.####} to {t.LastStep:0.####}  |  " +
             $"{raw * selected / (1L<<30):0.00} GiB uncompressed (PNG sizes vary)\nOutput  {o.Output}";
         if (o.Web != null) plan += $"\nMesh {o.Web.Mesh}³  |  field {o.Web.Field}³  |  " +
-            $"{o.Web.Resolution} steps to a = 1  |  {(5L*o.Web.Mesh*o.Web.Mesh*o.Web.Mesh*4 + (o.Web.Count+o.Web.UploadCount)*32L)/(1<<20)} MiB mesh, particles and upload" +
+            $"{o.Web.Resolution} steps to a = 1  |  {(o.Web.ScratchWords*4L + (o.Web.Count+o.Web.UploadCount)*32L)/(1<<20)} MiB mesh, particles and upload" +
             $"\nPalette {o.Appearance.Name}" + (o.Appearance.Palette == WebPalette.Classic ? "" :
                 $"  |  sharpness {o.Appearance.Sharpness}  |  glow {o.Appearance.Glow}  |  highlights {o.Appearance.Highlights}") +
             $"  |  temporal smoothing {o.Appearance.TemporalSmoothing}";

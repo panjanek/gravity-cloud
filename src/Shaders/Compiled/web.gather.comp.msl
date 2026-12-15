@@ -19,6 +19,9 @@ struct type_Uniforms
     uint axis;
     float dt;
     float decay;
+    uint firstParticle;
+    uint batchCount;
+    uint2 padding;
     float4 meshOffset;
 };
 
@@ -26,18 +29,27 @@ kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RW
 {
     do
     {
-        uint _41 = gl_GlobalInvocationID.x * Uniforms.axis;
-        if (_41 >= Uniforms.count)
+        uint _45 = gl_GlobalInvocationID.x * Uniforms.axis;
+        bool _55;
+        if (_45 >= Uniforms.firstParticle)
+        {
+            _55 = (_45 - Uniforms.firstParticle) >= Uniforms.batchCount;
+        }
+        else
+        {
+            _55 = true;
+        }
+        if (_55)
         {
             break;
         }
-        float4 _48 = particles._m0[_41];
-        uint4 _49 = as_type<uint4>(_48);
-        uint _51 = 4u * gl_GlobalInvocationID.x;
-        field._m0[_51] = _49.x;
-        field._m0[_51 + 1u] = _49.y;
-        field._m0[_51 + 2u] = _49.z;
-        field._m0[_51 + 3u] = _49.w;
+        float4 _60 = particles._m0[_45 - Uniforms.firstParticle];
+        uint4 _61 = as_type<uint4>(_60);
+        uint _63 = 4u * gl_GlobalInvocationID.x;
+        field._m0[_63] = _61.x;
+        field._m0[_63 + 1u] = _61.y;
+        field._m0[_63 + 2u] = _61.z;
+        field._m0[_63 + 3u] = _61.w;
         break;
     } while(false);
 }

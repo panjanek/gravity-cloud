@@ -94,9 +94,9 @@ unsafe sealed partial class WebMesh
 
     void Track()
     {
-        var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
-        Dispatch(cmd, Kernel.Gather, (SampleCount+127)/128, new() { Count = Count, Axis = SampleStride });
-        SubmitAndWait(cmd);
+        var cmd = BeginCompute();
+        DispatchParticles(cmd, Kernel.Gather, new() { Count = Count, Axis = SampleStride });
+        EndCompute(cmd);
         Download(field, samples);
         if (!tracking)
         {
@@ -138,15 +138,16 @@ unsafe sealed partial class WebMesh
         for (uint phase = 0; phase <= (Galaxy.RotateHalo ? 4 : 1); phase++)
         {
             p.Axis = phase;
-            Dispatch(cmd, Kernel.Rotation, phase is 1 or 3 ? 1 : (Count + 127) / 128, p);
+            if (phase is 1 or 3) Dispatch(cmd, Kernel.Rotation, 1, p);
+            else DispatchParticles(cmd, Kernel.Rotation, p);
         }
     }
 
     void StartDisk()
     {
-        var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
+        var cmd = BeginCompute();
         Rotate(cmd, 0, 0);
-        SubmitAndWait(cmd);
+        EndCompute(cmd);
         Span<Vector4> profile = stackalloc Vector4[258];
         Download(field, profile);
         var mass = System.Runtime.InteropServices.MemoryMarshal.Cast<Vector4,int>(profile)[..1025];
@@ -213,9 +214,9 @@ unsafe sealed partial class WebMesh
             int steps = (int)Math.Min(BatchSize, goal - (Step * substeps + fraction));
             if (steps <= 0) break;
             float dt = (float)Settings.StepSize / substeps;
-            var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
+            var cmd = BeginCompute();
             Solve(cmd, steps, dt, MathF.Exp(-.5f*dt));
-            SubmitAndWait(cmd);
+            EndCompute(cmd);
             densityReady = fineDensityReady = false;
             fraction += steps;
             Step += fraction / substeps;
@@ -263,9 +264,9 @@ unsafe sealed partial class WebMesh
                 Galaxy.LimitDensity ? 64_000_000f / Count : 0)
         };
         Dispatch(cmd, Kernel.ClearGrid, 8*64*64*64/256);
-        Dispatch(cmd, Kernel.Cooling, (Count+127)/128, p);
+        DispatchParticles(cmd, Kernel.Cooling, p);
         p.Axis = 1;
-        Dispatch(cmd, Kernel.Cooling, (Count+127)/128, p);
+        DispatchParticles(cmd, Kernel.Cooling, p);
     }
 
     // The final drift follows the force solve. Re-deposit at the new positions
@@ -274,8 +275,8 @@ unsafe sealed partial class WebMesh
     {
         Parameters p = new() { Count = Count, Dt = 4, Decay = M, Center = new(center, 0) };
         Dispatch(cmd, Kernel.ClearGrid, 2*128*128*128/256);
-        Dispatch(cmd, Kernel.Deposit, (Count+127)/128, p, finePatch);
-        Dispatch(cmd, Kernel.SampleDensity, (Count+127)/128, p, finePatch);
+        DispatchParticles(cmd, Kernel.Deposit, p, finePatch);
+        DispatchParticles(cmd, Kernel.SampleDensity, p, finePatch);
         fineDensityReady = true;
     }
 
@@ -284,7 +285,7 @@ unsafe sealed partial class WebMesh
         Parameters p = new() { Count = Count, Dt = scale, Decay = M, Center = new(center, kick) };
         uint cells = size*size*size;
         Dispatch(cmd, Kernel.ClearGrid, 2*cells/256);
-        Dispatch(cmd, Kernel.Deposit, (Count+127)/128, p, kernels);
+        DispatchParticles(cmd, Kernel.Deposit, p, kernels);
         for (int i = 0; i < 6; i++)
         {
             p.Axis = (uint)(i < 3 ? i : 5-i);
@@ -292,7 +293,7 @@ unsafe sealed partial class WebMesh
             Dispatch(cmd, i < 3 ? Kernel.ForwardFFT : Kernel.InverseFFT, rows, p, kernels);
         }
         Dispatch(cmd, Kernel.Gradient, cells/128, p, kernels);
-        Dispatch(cmd, Kernel.Advance, (Count+127)/128, p, kernels);
+        DispatchParticles(cmd, Kernel.Advance, p, kernels);
     }
 
     static float Ease(double value)
@@ -348,14 +349,14 @@ unsafe sealed partial class WebMesh
             // lock-on. Include its offset when bounding the periodic copies.
             Vector3 bounds = Vector3.Min(new(web.Center.W), web.Extent.AsVector3() + Vector3.Abs(shellCenter - pivot));
             p.Extent = new(bounds, -1);
-            Dispatch(cmd, Kernel.Project, (Count + 127) / 128, p);
+            DispatchParticles(cmd, Kernel.Project, p);
         }
         p.Center = new(halo.Center, localRadius);
         p.Extent = new(new Vector3(localRadius), -1);
         p.Shell = localShell;
         p.Layer = new(halo.Center - pivot, local / total);
         p.Right.W = Galaxy.Refine ? Galaxy.FineLight : 0;
-        Dispatch(cmd, Kernel.Project, (Count + 127) / 128, p);
+        DispatchParticles(cmd, Kernel.Project, p);
         web.DensityScale *= total / shellUnits;
     }
 

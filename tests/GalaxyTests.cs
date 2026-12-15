@@ -481,6 +481,56 @@ public class GalaxyTests
         finally { File.Delete(path); SDL.SDL3.SDL_Quit(); }
     }
 
+    [TestCase("halo")]
+    [TestCase("tracers")]
+    [NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public unsafe void GpuGalaxyPartitioningPreservesMotionTrackingAndLight(string source)
+    {
+        Renderer.Check(SDL.SDL3.SDL_Init(SDL.SDL_InitFlags.SDL_INIT_VIDEO));
+        string path = Path.Combine(TestContext.CurrentContext.WorkDirectory, "test-partitions.png");
+        try
+        {
+            var o = Request("--rotation-source",source,"--tracers","8192","--steps-to-one","256",
+                "--birth-step","50","--cooling-step","51","--local-damping","2","--cooling-ramp","0",
+                "--n","1000000","--layout","glass","--view","shell","--size","345x233","--backend",
+                Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto").Options;
+            using var renderer = new Renderer(null,o,offline:true);
+            // The halo sampling stride (5) does not divide the buffer size.
+            // The last buffer ends in a partial workgroup. Exercise glass
+            // downloads across boundaries before the renderer caches the glass.
+            using var split = renderer.CreateWeb(o.Web! with { BufferLimit = 399_872 });
+            using var whole = renderer.CreateWeb(o.Web!);
+            var a = new Vector4[whole.Settings.Count];
+            var b = new Vector4[a.Length];
+            void CompareState()
+            {
+                split.ReadPositions(a);
+                whole.ReadPositions(b);
+                Assert.That(a.AsSpan().SequenceEqual(b), Is.True, "Positions and parent density");
+                split.ReadVelocities(a);
+                whole.ReadVelocities(b);
+                Assert.That(a.AsSpan().SequenceEqual(b), Is.True, "Velocities and local density");
+            }
+            byte[] Frame(WebMesh web, double step)
+            {
+                float rewind = web.AdvanceGalaxy(step,default);
+                renderer.DrawWeb(web,0,o.WebCamera(),o.Depth,o.Exposure,path,rewindFraction:rewind);
+                return File.ReadAllBytes(path);
+            }
+            CompareState();
+            foreach (double step in new[] { 4.25, 52.125 })
+            {
+                Assert.That(Frame(split,step).SequenceEqual(Frame(whole,step)), Is.True, $"Frame {step}");
+                Assert.That(split.HaloPosition, Is.EqualTo(whole.HaloPosition));
+                CompareState();
+            }
+            split.Rewind();
+            whole.Rewind();
+            CompareState();
+        }
+        finally { File.Delete(path); SDL.SDL3.SDL_Quit(); }
+    }
+
     [TestCase(128,true)]
     [TestCase(128,false)]
     [TestCase(256,true)]

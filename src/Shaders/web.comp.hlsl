@@ -20,6 +20,9 @@ StructuredBuffer<uint> field : register(t0, space0);
 cbuffer Uniforms : register(b0, space2) {
     uint count, axis;
     float dt, decay;
+    // count is global. Particle indices are local to the bound buffer pair.
+    uint firstParticle, batchCount;
+    uint2 padding;
 #if defined(project) || defined(shade)
     float4 center; // xyz in box units, w = sphere radius or half slice thickness
     float4 right;  // xy basis scaled to pixels per unit
@@ -102,8 +105,9 @@ void clearGrid(uint2 id : SV_DispatchThreadID) {
 [numthreads(128,1,1)]
 void gather(uint i:SV_DispatchThreadID) {
     uint j=i*axis;
-    if(j>=count)return;
-    uint4 p=asuint(particles[j]);
+    // Preserve the global sampling stride across buffer boundaries.
+    if(j<firstParticle || j-firstParticle>=batchCount)return;
+    uint4 p=asuint(particles[j-firstParticle]);
     field[4*i]=p.x;
     field[4*i+1]=p.y;
     field[4*i+2]=p.z;
@@ -112,7 +116,7 @@ void gather(uint i:SV_DispatchThreadID) {
 [numthreads(128,1,1)]
 void deposit(uint2 id : SV_DispatchThreadID) {
     uint i = particleIndex(id);
-    if(i>=count) return;
+    if(i>=batchCount) return;
     float3 x=particles[i].xyz+meshOffset.xyz;
 #ifdef LOCAL
     // Both patches use the same parent-space window. Dt holds the local
@@ -140,7 +144,7 @@ void deposit(uint2 id : SV_DispatchThreadID) {
 [numthreads(128,1,1)]
 void sampleDensity(uint2 id : SV_DispatchThreadID) {
     uint i = particleIndex(id);
-    if(i>=count) return;
+    if(i>=batchCount) return;
     float3 x=particles[i].xyz;
 #ifdef LOCAL
     // Keep parent density for the surrounding shell and the color channels.
@@ -267,7 +271,7 @@ void gradient(uint2 id:SV_DispatchThreadID){
 void advance(uint2 id:SV_DispatchThreadID){
     uint i = particleIndex(id);
     // axis is zero for matter, or the active prefix for a tracer disk.
-    if(i>=count || (axis!=0 && i>=axis))return;
+    if(i>=batchCount || (axis!=0 && i>=axis))return;
     float3 x=particles[i].xyz;
 #ifdef LOCAL
     float3 d=x-meshOffset.xyz;
@@ -305,7 +309,7 @@ void advance(uint2 id:SV_DispatchThreadID){
 [numthreads(128,1,1)]
 void project(uint2 id : SV_DispatchThreadID) {
     uint i = particleIndex(id);
-    if (i >= count || (axis != 0 && i >= uint(decay))) return;
+    if (i >= batchCount || (axis != 0 && i >= uint(decay))) return;
     float glow = 1;
     if (shell.w > 0) {
         float rho = particles[i].w;

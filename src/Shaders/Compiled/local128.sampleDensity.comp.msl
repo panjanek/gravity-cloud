@@ -19,6 +19,9 @@ struct type_Uniforms
     uint axis;
     float dt;
     float decay;
+    uint firstParticle;
+    uint batchCount;
+    uint2 padding;
     float4 meshOffset;
 };
 
@@ -26,163 +29,163 @@ kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RW
 {
     do
     {
-        uint _70 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
-        if (_70 >= Uniforms.count)
+        uint _72 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        if (_72 >= Uniforms.batchCount)
         {
             break;
         }
-        float4 _77 = particles._m0[_70];
-        float3 _82 = _77.xyz - Uniforms.meshOffset.xyz;
-        float3 _89 = _82 - (rint(_82 / float3(Uniforms.decay)) * Uniforms.decay);
-        if (dot(_89, _89) >= 196.0)
+        float4 _79 = particles._m0[_72];
+        float3 _84 = _79.xyz - Uniforms.meshOffset.xyz;
+        float3 _91 = _84 - (rint(_84 / float3(Uniforms.decay)) * Uniforms.decay);
+        if (dot(_91, _91) >= 196.0)
         {
-            ((device float*)&velocities._m0[_70])[3] = 0.0;
+            ((device float*)&velocities._m0[_72])[3] = 0.0;
             break;
         }
-        float3 _97 = _77.xyz * Uniforms.dt;
-        uint3 _99 = uint3(floor(_97));
-        float3 _100 = fract(_97);
-        float3 _101 = float3(1.0) - _100;
-        float _102 = _101.x;
-        float _103 = _101.y;
-        float _104 = _102 * _103;
-        float _105 = _101.z;
-        uint3 _107 = _99 & uint3(127u);
-        uint _115 = 2u * (_107.x + (128u * (_107.y + (128u * _107.z))));
-        float _118 = float(field._m0[_115]);
-        bool _119 = Uniforms.count > 128000000u;
-        float _128;
-        if (_119)
+        float3 _99 = _79.xyz * Uniforms.dt;
+        uint3 _101 = uint3(floor(_99));
+        float3 _102 = fract(_99);
+        float3 _103 = float3(1.0) - _102;
+        float _104 = _103.x;
+        float _105 = _103.y;
+        float _106 = _104 * _105;
+        float _107 = _103.z;
+        uint3 _109 = _101 & uint3(127u);
+        uint _117 = 2u * (_109.x + (128u * (_109.y + (128u * _109.z))));
+        float _120 = float(field._m0[_117]);
+        bool _123 = Uniforms.count > 128000000u;
+        float _132;
+        if (_123)
         {
-            _128 = _118 + (4294967296.0 * float(field._m0[_115 + 1u]));
+            _132 = _120 + (4294967296.0 * float(field._m0[_117 + 1u]));
         }
         else
         {
-            _128 = _118;
+            _132 = _120;
         }
-        float _130 = _100.x;
-        float _131 = _130 * _103;
-        uint3 _134 = (_99 + uint3(1u, 0u, 0u)) & uint3(127u);
-        uint _142 = 2u * (_134.x + (128u * (_134.y + (128u * _134.z))));
-        float _145 = float(field._m0[_142]);
-        float _154;
-        if (_119)
+        float _134 = _102.x;
+        float _135 = _134 * _105;
+        uint3 _138 = (_101 + uint3(1u, 0u, 0u)) & uint3(127u);
+        uint _146 = 2u * (_138.x + (128u * (_138.y + (128u * _138.z))));
+        float _149 = float(field._m0[_146]);
+        float _158;
+        if (_123)
         {
-            _154 = _145 + (4294967296.0 * float(field._m0[_142 + 1u]));
+            _158 = _149 + (4294967296.0 * float(field._m0[_146 + 1u]));
         }
         else
         {
-            _154 = _145;
+            _158 = _149;
         }
-        float _157 = _100.y;
-        float _158 = _102 * _157;
-        uint3 _161 = (_99 + uint3(0u, 1u, 0u)) & uint3(127u);
-        uint _169 = 2u * (_161.x + (128u * (_161.y + (128u * _161.z))));
-        float _172 = float(field._m0[_169]);
-        float _181;
-        if (_119)
+        float _161 = _102.y;
+        float _162 = _104 * _161;
+        uint3 _165 = (_101 + uint3(0u, 1u, 0u)) & uint3(127u);
+        uint _173 = 2u * (_165.x + (128u * (_165.y + (128u * _165.z))));
+        float _176 = float(field._m0[_173]);
+        float _185;
+        if (_123)
         {
-            _181 = _172 + (4294967296.0 * float(field._m0[_169 + 1u]));
+            _185 = _176 + (4294967296.0 * float(field._m0[_173 + 1u]));
         }
         else
         {
-            _181 = _172;
+            _185 = _176;
         }
-        float _184 = _130 * _157;
-        uint3 _187 = (_99 + uint3(1u, 1u, 0u)) & uint3(127u);
-        uint _195 = 2u * (_187.x + (128u * (_187.y + (128u * _187.z))));
-        float _198 = float(field._m0[_195]);
-        float _207;
-        if (_119)
+        float _188 = _134 * _161;
+        uint3 _191 = (_101 + uint3(1u, 1u, 0u)) & uint3(127u);
+        uint _199 = 2u * (_191.x + (128u * (_191.y + (128u * _191.z))));
+        float _202 = float(field._m0[_199]);
+        float _211;
+        if (_123)
         {
-            _207 = _198 + (4294967296.0 * float(field._m0[_195 + 1u]));
+            _211 = _202 + (4294967296.0 * float(field._m0[_199 + 1u]));
         }
         else
         {
-            _207 = _198;
+            _211 = _202;
         }
-        float _210 = _100.z;
-        uint3 _213 = (_99 + uint3(0u, 0u, 1u)) & uint3(127u);
-        uint _221 = 2u * (_213.x + (128u * (_213.y + (128u * _213.z))));
-        float _224 = float(field._m0[_221]);
-        float _233;
-        if (_119)
+        float _214 = _102.z;
+        uint3 _217 = (_101 + uint3(0u, 0u, 1u)) & uint3(127u);
+        uint _225 = 2u * (_217.x + (128u * (_217.y + (128u * _217.z))));
+        float _228 = float(field._m0[_225]);
+        float _237;
+        if (_123)
         {
-            _233 = _224 + (4294967296.0 * float(field._m0[_221 + 1u]));
+            _237 = _228 + (4294967296.0 * float(field._m0[_225 + 1u]));
         }
         else
         {
-            _233 = _224;
+            _237 = _228;
         }
-        uint3 _238 = (_99 + uint3(1u, 0u, 1u)) & uint3(127u);
-        uint _246 = 2u * (_238.x + (128u * (_238.y + (128u * _238.z))));
-        float _249 = float(field._m0[_246]);
-        float _258;
-        if (_119)
+        uint3 _242 = (_101 + uint3(1u, 0u, 1u)) & uint3(127u);
+        uint _250 = 2u * (_242.x + (128u * (_242.y + (128u * _242.z))));
+        float _253 = float(field._m0[_250]);
+        float _262;
+        if (_123)
         {
-            _258 = _249 + (4294967296.0 * float(field._m0[_246 + 1u]));
+            _262 = _253 + (4294967296.0 * float(field._m0[_250 + 1u]));
         }
         else
         {
-            _258 = _249;
+            _262 = _253;
         }
-        uint3 _263 = (_99 + uint3(0u, 1u, 1u)) & uint3(127u);
-        uint _271 = 2u * (_263.x + (128u * (_263.y + (128u * _263.z))));
-        float _274 = float(field._m0[_271]);
-        float _283;
-        if (_119)
+        uint3 _267 = (_101 + uint3(0u, 1u, 1u)) & uint3(127u);
+        uint _275 = 2u * (_267.x + (128u * (_267.y + (128u * _267.z))));
+        float _278 = float(field._m0[_275]);
+        float _287;
+        if (_123)
         {
-            _283 = _274 + (4294967296.0 * float(field._m0[_271 + 1u]));
+            _287 = _278 + (4294967296.0 * float(field._m0[_275 + 1u]));
         }
         else
         {
-            _283 = _274;
+            _287 = _278;
         }
-        uint3 _288 = (_99 + uint3(1u)) & uint3(127u);
-        uint _296 = 2u * (_288.x + (128u * (_288.y + (128u * _288.z))));
-        float _299 = float(field._m0[_296]);
-        float _308;
-        if (_119)
+        uint3 _292 = (_101 + uint3(1u)) & uint3(127u);
+        uint _300 = 2u * (_292.x + (128u * (_292.y + (128u * _292.z))));
+        float _303 = float(field._m0[_300]);
+        float _312;
+        if (_123)
         {
-            _308 = _299 + (4294967296.0 * float(field._m0[_296 + 1u]));
+            _312 = _303 + (4294967296.0 * float(field._m0[_300 + 1u]));
         }
         else
         {
-            _308 = _299;
+            _312 = _303;
         }
-        float _311 = Uniforms.decay * Uniforms.dt;
-        uint _334;
+        float _315 = Uniforms.decay * Uniforms.dt;
+        uint _338;
         do
         {
-            if (_119)
+            if (_123)
             {
-                _334 = 1024u;
+                _338 = 1024u;
                 break;
             }
             if (Uniforms.count > 64000000u)
             {
-                _334 = 32u;
+                _338 = 32u;
                 break;
             }
             if (Uniforms.count > 32000000u)
             {
-                _334 = 64u;
+                _338 = 64u;
                 break;
             }
             if (Uniforms.count > 16000000u)
             {
-                _334 = 128u;
+                _338 = 128u;
                 break;
             }
             if (Uniforms.count > 8000000u)
             {
-                _334 = 256u;
+                _338 = 256u;
                 break;
             }
-            _334 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            _338 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
             break;
         } while(false);
-        ((device float*)&velocities._m0[_70])[3] = (((((((((_104 * _105) * _128) + ((_131 * _105) * _154)) + ((_158 * _105) * _181)) + ((_184 * _105) * _207)) + ((_104 * _210) * _233)) + ((_131 * _210) * _258)) + ((_158 * _210) * _283)) + ((_184 * _210) * _308)) * (((_311 * _311) * _311) / (float(Uniforms.count) * float(_334)));
+        ((device float*)&velocities._m0[_72])[3] = (((((((((_106 * _107) * _132) + ((_135 * _107) * _158)) + ((_162 * _107) * _185)) + ((_188 * _107) * _211)) + ((_106 * _214) * _237)) + ((_135 * _214) * _262)) + ((_162 * _214) * _287)) + ((_188 * _214) * _312)) * (((_315 * _315) * _315) / (float(Uniforms.count) * float(_338)));
         break;
     } while(false);
 }

@@ -12,6 +12,7 @@ public class WebTests
     [TestCase(64_000_000)]
     [TestCase(128_000_000)]
     [TestCase(256_000_000)]
+    [TestCase(512_000_000)]
     public void LargeCountsRequireGlass(int n)
     {
         var args = new[] { "--mode", "galaxy", "--n", n.ToString() };
@@ -26,8 +27,22 @@ public class WebTests
     {
         var settings = new WebSettings(count, 42);
         Assert.That(settings.HistogramWordsPerChannel, Is.EqualTo(words));
-        Assert.That(settings.ParticleBufferBytes, Is.EqualTo(bytes));
-        Assert.Throws<OverflowException>(() => _ = (settings with { Count = 1 << 28 }).ParticleBufferBytes);
+        Assert.That(settings.ParticleRanges().Single().Bytes, Is.EqualTo(bytes));
+        Assert.Throws<OverflowException>(() => _ = new ParticleRange(0, 1 << 28).Bytes);
+    }
+
+    [Test]
+    public void LargeGalaxySplitsStorageAndReservesAllRotationPartials()
+    {
+        var s = new WebSettings(512_000_000, 42, Galaxy: new());
+        var ranges = s.ParticleRanges().ToArray();
+        Assert.That(ranges, Is.EqualTo(Enumerable.Range(0,8).Select(i => new ParticleRange(i*64_000_000,64_000_000))));
+        Assert.That((s with { Count = 256_000_000 }).ParticleRanges().Count(), Is.EqualTo(1));
+        Assert.That(ranges.Sum(r => (long)r.Bytes), Is.EqualTo(8_192_000_000L));
+        Assert.That(s.ScratchWords, Is.EqualTo(16_002_048u));
+        Assert.That((s with { Mesh = 256 }).ScratchWords, Is.EqualTo(5u*256*256*256));
+        Assert.That(s.HistogramWordsPerChannel, Is.EqualTo(2u));
+        Assert.Throws<ArgumentOutOfRangeException>(() => (s with { BufferLimit = 129 }).ParticleRanges().ToArray());
     }
 
     [Test]

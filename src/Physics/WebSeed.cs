@@ -1,6 +1,15 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace GravityCloud;
+
+// One constant-buffer register. Offsets into GPU buffers are always local
+// to this range, even when the global array exceeds 4 GiB.
+[StructLayout(LayoutKind.Sequential, Size = 16)]
+readonly record struct ParticleRange(int First, int Length)
+{
+    public uint Bytes => checked((uint)Length * 16);
+}
 
 sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.DefaultContrast,
                           int Resolution = 512, bool Glass = true, int Mesh = WebSettings.DefaultMesh,
@@ -12,10 +21,26 @@ sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.Def
     public static readonly int[] Meshes = [128, 256];
     public static readonly int[] Fields = [64, 128, 256];
     public static readonly int[] LatticeCounts = [262144, 1000000, 2097152, 4096000, 8000000];
-    public static readonly int[] Counts = [.. LatticeCounts, 16_000_000, 32_000_000, 64_000_000, 128_000_000, 256_000_000];
+    public static readonly int[] Counts = [.. LatticeCounts, 16_000_000, 32_000_000, 64_000_000, 128_000_000, 256_000_000, 512_000_000];
     public static readonly int[] Resolutions = [256, 512, 1024, 2048];
     public int UploadCount => Count > 8_000_000 ? 500_000 : Count;
-    public uint ParticleBufferBytes => checked((uint)Count * 16);
+    // Keep individual dispatches short on integrated GPUs. Existing single-pair
+    // presets keep their layout. Recompute the size when the UI changes Count.
+    internal int? BufferLimit { get; init; }
+    internal int ParticlesPerBuffer => BufferLimit ?? (Count > 256_000_000 ? 64_000_000 : 256_000_000);
+
+    internal IEnumerable<ParticleRange> ParticleRanges()
+    {
+        // Rotation reduces groups of 128 in global particle order.
+        int limit = ParticlesPerBuffer;
+        if (limit <= 0 || limit % 128 != 0 || limit > uint.MaxValue / 16)
+            throw new ArgumentOutOfRangeException(nameof(BufferLimit));
+        for (int first = 0; first < Count; first += limit)
+            yield return new(first, Math.Min(Count - first, limit));
+    }
+
+    public uint ScratchWords => Math.Max(5u * (uint)(Mesh * Mesh * Mesh),
+        Galaxy == null ? 0u : 2048u + 4 * (((uint)Count + 127) / 128));
     // Must match wideSums() in web.comp.hlsl. The FFT already has two words per cell.
     public uint HistogramWordsPerChannel => Count > 128_000_000 ? 2u : 1u;
 

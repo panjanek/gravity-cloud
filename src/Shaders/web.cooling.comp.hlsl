@@ -6,6 +6,8 @@ RWStructuredBuffer<float4> velocities : register(u2, space1);
 cbuffer Uniforms : register(b0, space2) {
     uint count, applyLoss;
     float box, strength;
+    uint firstParticle, batchCount;
+    uint2 padding;
     float4 center;
     float4 offset; // xyz in bucket widths, w = optional density normalization
 };
@@ -28,7 +30,7 @@ float sumVelocity(uint at) {
 [numthreads(128,1,1)]
 void main(uint2 id:SV_DispatchThreadID) {
     uint i = id.x + id.y * (32768*128);
-    if (i >= count) return;
+    if (i >= batchCount) return;
     float3 d = particles[i].xyz - center.xyz;
     d = (d - box*round(d/box)) * (128.0/box);
     if (dot(d,d) > 100) return;

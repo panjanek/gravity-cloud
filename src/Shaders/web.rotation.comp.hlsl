@@ -1,12 +1,14 @@
 // Reuse the FFT buffer between solves. The first 1025 words hold radial
 // counts, then bulk velocity and net kick. Each group writes one partial
-// above word 2048. At 256M this uses 8,002,048 of the 5*128^3 words.
+// above word 2048, in global order across all buffers (16,002,048 words at 512M).
 RWStructuredBuffer<uint> field : register(u0, space1);
 RWStructuredBuffer<float4> particles : register(u1, space1);
 RWStructuredBuffer<float4> velocities : register(u2, space1);
 cbuffer Uniforms : register(b0, space2) {
     uint count, phase;
     float box, strength;
+    uint firstParticle, batchCount;
+    uint2 padding;
     float4 center; // xyz in cells, w = radius
     float4 pole;   // xyz unit axis, w = signed speed multiplier
     float4 law;    // gravity, softening, previous and next ramp values
@@ -62,7 +64,7 @@ void main(uint2 id:SV_DispatchThreadID, uint lane:SV_GroupIndex) {
         }
         return;
     }
-    if (i<count) {
+    if (i<batchCount) {
         float3 d=particles[i].xyz-center.xyz;
         d-=box*round(d/box);
         float r=length(d);
@@ -90,6 +92,6 @@ void main(uint2 id:SV_DispatchThreadID, uint lane:SV_GroupIndex) {
     }
     if (phase!=4) {
         reduce(lane,sum);
-        if (lane==0 && i<count) store4(2048+4*(i/128),partial[0]);
+        if (lane==0 && i<batchCount) store4(2048+4*((firstParticle+i)/128),partial[0]);
     }
 }

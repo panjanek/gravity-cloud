@@ -89,7 +89,9 @@ Press **5** and let the web form, or choose **Jump to spin** to seek ahead and p
 
 ### Cosmic Web
 
-Choose 262,144, 1,000,000, 2,097,152, 4,096,000 or **8,000,000 particles** (default). Glass also supports **16,000,000, 32,000,000, 64,000,000, 128,000,000 and 256,000,000** in both Web and Galaxy. Choose a new seed with the shuffle button. Changing seed, count, initial field, contrast, layout, mesh or integration resolution restarts the simulation. At 256M, the GPU needs two 4,096,000,000-byte storage buffers (7.63 GiB together). Allow another 2.86 GiB of RAM for sorting the glass and headroom for the mesh, output and driver. See [256M previews](docs/rendering.md#preview-retribution-at-256m) for the CLI settings.
+Choose 262,144, 1,000,000, 2,097,152, 4,096,000 or **8,000,000 particles** (default). Glass also supports **16M, 32M, 64M, 128M, 256M and 512M** in both Web and Galaxy. Choose a new seed with the shuffle button. Changing seed, count, initial field, contrast, layout, mesh or integration resolution restarts the simulation.
+
+At 512M, the GPU needs sixteen 1,024,000,000-byte storage buffers (15.26 GiB together). Allow another 5.72 GiB of RAM for sorting the glass and headroom for the mesh, output and driver. See [512M previews](docs/rendering.md#preview-retribution-at-512m) for CLI examples.
 
 Open **Style** to adjust the [palette and filters](docs/rendering.md#web-and-galaxy-appearance) while running or paused. **C** cycles palettes. **Movie defaults** selects Adaptive with 60% sharpness, 20% diffuse glow, 80% highlight compression and frame blending off. Classic is the live default. **E** exports the chosen look for offline rendering.
 

@@ -55,6 +55,9 @@ struct type_Uniforms
     uint axis;
     float dt;
     float decay;
+    uint firstParticle;
+    uint batchCount;
+    uint2 padding;
     float4 center;
     float4 right;
     float4 down;
@@ -85,961 +88,961 @@ kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_St
     threadgroup spvUnsafeArray<spvUnsafeArray<float, 16>, 48> glowRows;
     do
     {
-        uint2 _321 = gl_WorkGroupID.xy * uint2(16u);
-        int2 _322 = int2(_321);
-        uint _327 = Uniforms.width * Uniforms.height;
-        int _329 = int(gl_LocalInvocationID.y);
-        for (int _331 = _329; _331 < 48; _331 += 16)
+        uint2 _323 = gl_WorkGroupID.xy * uint2(16u);
+        int2 _324 = int2(_323);
+        uint _329 = Uniforms.width * Uniforms.height;
+        int _331 = int(gl_LocalInvocationID.y);
+        for (int _333 = _331; _333 < 48; _333 += 16)
         {
-            int _338 = int(gl_LocalInvocationID.x);
-            for (int _340 = _338; _340 < 48; _340 += 16)
+            int _340 = int(gl_LocalInvocationID.x);
+            for (int _342 = _340; _342 < 48; _342 += 16)
             {
-                int2 _353 = clamp((_322 + int2(_340, _331)) - int2(16), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                uint _359 = uint(_353.x) + (Uniforms.width * uint(_353.y));
-                bool _362 = Uniforms.count > 128000000u;
-                uint _367;
-                if (_362)
+                int2 _355 = clamp((_324 + int2(_342, _333)) - int2(16), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                uint _361 = uint(_355.x) + (Uniforms.width * uint(_355.y));
+                bool _364 = Uniforms.count > 128000000u;
+                uint _369;
+                if (_364)
                 {
-                    _367 = 2u * _359;
+                    _369 = 2u * _361;
                 }
                 else
                 {
-                    _367 = _359;
+                    _369 = _361;
                 }
-                float _370 = float(field._m0[_367]);
-                float _379;
-                if (_362)
+                float _372 = float(field._m0[_369]);
+                float _381;
+                if (_364)
                 {
-                    _379 = _370 + (4294967296.0 * float(field._m0[_367 + 1u]));
+                    _381 = _372 + (4294967296.0 * float(field._m0[_369 + 1u]));
                 }
                 else
                 {
-                    _379 = _370;
+                    _381 = _372;
                 }
-                light[_331][_340] = _379;
+                light[_333][_342] = _381;
             }
         }
-        for (int _382 = _329; _382 < 28; _382 += 16)
+        for (int _384 = _331; _384 < 28; _384 += 16)
         {
-            int _389 = int(gl_LocalInvocationID.x);
-            for (int _391 = _389; _391 < 28; _391 += 16)
+            int _391 = int(gl_LocalInvocationID.x);
+            for (int _393 = _391; _393 < 28; _393 += 16)
             {
-                int2 _404 = clamp((_322 + int2(_391, _382)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                uint _410 = uint(_404.x) + (Uniforms.width * uint(_404.y));
-                uint _411 = _410 + _327;
-                bool _414 = Uniforms.count > 128000000u;
-                uint _419;
-                if (_414)
+                int2 _406 = clamp((_324 + int2(_393, _384)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                uint _412 = uint(_406.x) + (Uniforms.width * uint(_406.y));
+                uint _413 = _412 + _329;
+                bool _416 = Uniforms.count > 128000000u;
+                uint _421;
+                if (_416)
                 {
-                    _419 = 2u * _411;
+                    _421 = 2u * _413;
                 }
                 else
                 {
-                    _419 = _411;
+                    _421 = _413;
                 }
-                float _422 = float(field._m0[_419]);
-                float _431;
-                if (_414)
+                float _424 = float(field._m0[_421]);
+                float _433;
+                if (_416)
                 {
-                    _431 = _422 + (4294967296.0 * float(field._m0[_419 + 1u]));
+                    _433 = _424 + (4294967296.0 * float(field._m0[_421 + 1u]));
                 }
                 else
                 {
-                    _431 = _422;
+                    _433 = _424;
                 }
-                uint _433 = _410 + (2u * _327);
-                uint _438;
-                if (_414)
+                uint _435 = _412 + (2u * _329);
+                uint _440;
+                if (_416)
                 {
-                    _438 = 2u * _433;
+                    _440 = 2u * _435;
                 }
                 else
                 {
-                    _438 = _433;
+                    _440 = _435;
                 }
-                float _441 = float(field._m0[_438]);
-                float _450;
-                if (_414)
+                float _443 = float(field._m0[_440]);
+                float _452;
+                if (_416)
                 {
-                    _450 = _441 + (4294967296.0 * float(field._m0[_438 + 1u]));
+                    _452 = _443 + (4294967296.0 * float(field._m0[_440 + 1u]));
                 }
                 else
                 {
-                    _450 = _441;
+                    _452 = _443;
                 }
-                tint[_382][_391] = float2(_431, _450);
+                tint[_384][_393] = float2(_433, _452);
             }
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        bool _454;
-        _454 = false;
-        bool _455;
+        bool _456;
+        _456 = false;
+        bool _457;
         spvUnsafeArray<float, 17> weights;
-        for (int _457 = _329; _457 < 48; _454 = _455, _457 += 16)
+        for (int _459 = _331; _459 < 48; _456 = _457, _459 += 16)
         {
-            if (!_454)
+            if (!_456)
             {
                 weights = _172;
             }
-            bool _464 = _454 ? _454 : true;
-            float _467 = weights[abs(-16)];
-            if (!_464)
+            bool _466 = _456 ? _456 : true;
+            float _469 = weights[abs(-16)];
+            if (!_466)
             {
                 weights = _172;
             }
-            bool _475 = _464 ? _464 : true;
-            float _478 = weights[abs(-15)];
-            if (!_475)
+            bool _477 = _466 ? _466 : true;
+            float _480 = weights[abs(-15)];
+            if (!_477)
             {
                 weights = _172;
             }
-            bool _487 = _475 ? _475 : true;
-            float _490 = weights[abs(-14)];
-            if (!_487)
+            bool _489 = _477 ? _477 : true;
+            float _492 = weights[abs(-14)];
+            if (!_489)
             {
                 weights = _172;
             }
-            bool _499 = _487 ? _487 : true;
-            float _502 = weights[abs(-13)];
-            if (!_499)
+            bool _501 = _489 ? _489 : true;
+            float _504 = weights[abs(-13)];
+            if (!_501)
             {
                 weights = _172;
             }
-            bool _511 = _499 ? _499 : true;
-            float _514 = weights[abs(-12)];
-            if (!_511)
+            bool _513 = _501 ? _501 : true;
+            float _516 = weights[abs(-12)];
+            if (!_513)
             {
                 weights = _172;
             }
-            bool _523 = _511 ? _511 : true;
-            float _526 = weights[abs(-11)];
-            if (!_523)
+            bool _525 = _513 ? _513 : true;
+            float _528 = weights[abs(-11)];
+            if (!_525)
             {
                 weights = _172;
             }
-            bool _535 = _523 ? _523 : true;
-            float _538 = weights[abs(-10)];
-            if (!_535)
+            bool _537 = _525 ? _525 : true;
+            float _540 = weights[abs(-10)];
+            if (!_537)
             {
                 weights = _172;
             }
-            bool _547 = _535 ? _535 : true;
-            float _550 = weights[abs(-9)];
-            if (!_547)
+            bool _549 = _537 ? _537 : true;
+            float _552 = weights[abs(-9)];
+            if (!_549)
             {
                 weights = _172;
             }
-            bool _559 = _547 ? _547 : true;
-            float _562 = weights[abs(-8)];
-            if (!_559)
+            bool _561 = _549 ? _549 : true;
+            float _564 = weights[abs(-8)];
+            if (!_561)
             {
                 weights = _172;
             }
-            bool _571 = _559 ? _559 : true;
-            float _574 = weights[abs(-7)];
-            if (!_571)
+            bool _573 = _561 ? _561 : true;
+            float _576 = weights[abs(-7)];
+            if (!_573)
             {
                 weights = _172;
             }
-            bool _583 = _571 ? _571 : true;
-            float _586 = weights[abs(-6)];
-            float _592 = (((((((((((_467 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x]) + ((_478 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 1u])) + ((_490 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 2u])) + ((_502 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 3u])) + ((_514 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 4u])) + ((_526 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 5u])) + ((_538 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 6u])) + ((_550 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 7u])) + ((_562 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 8u])) + ((_574 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 9u])) + ((_586 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 10u]);
-            if (!_583)
+            bool _585 = _573 ? _573 : true;
+            float _588 = weights[abs(-6)];
+            float _594 = (((((((((((_469 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x]) + ((_480 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 1u])) + ((_492 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 2u])) + ((_504 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 3u])) + ((_516 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 4u])) + ((_528 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 5u])) + ((_540 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 6u])) + ((_552 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 7u])) + ((_564 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 8u])) + ((_576 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 9u])) + ((_588 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 10u]);
+            if (!_585)
             {
                 weights = _172;
             }
-            bool _595 = _583 ? _583 : true;
-            float _598 = weights[abs(-5)];
-            if (!_595)
+            bool _597 = _585 ? _585 : true;
+            float _600 = weights[abs(-5)];
+            if (!_597)
             {
                 weights = _172;
             }
-            bool _607 = _595 ? _595 : true;
-            float _610 = weights[abs(-4)];
-            if (!_607)
+            bool _609 = _597 ? _597 : true;
+            float _612 = weights[abs(-4)];
+            if (!_609)
             {
                 weights = _172;
             }
-            bool _619 = _607 ? _607 : true;
-            float _622 = weights[abs(-3)];
-            if (!_619)
+            bool _621 = _609 ? _609 : true;
+            float _624 = weights[abs(-3)];
+            if (!_621)
             {
                 weights = _172;
             }
-            bool _631 = _619 ? _619 : true;
-            float _634 = weights[abs(-2)];
-            if (!_631)
+            bool _633 = _621 ? _621 : true;
+            float _636 = weights[abs(-2)];
+            if (!_633)
             {
                 weights = _172;
             }
-            bool _643 = _631 ? _631 : true;
-            float _646 = weights[abs(-1)];
-            if (!_643)
+            bool _645 = _633 ? _633 : true;
+            float _648 = weights[abs(-1)];
+            if (!_645)
             {
                 weights = _172;
             }
-            bool _655 = _643 ? _643 : true;
-            float _658 = weights[abs(0)];
-            if (!_655)
+            bool _657 = _645 ? _645 : true;
+            float _660 = weights[abs(0)];
+            if (!_657)
             {
                 weights = _172;
             }
-            bool _667 = _655 ? _655 : true;
-            float _670 = weights[abs(1)];
-            if (!_667)
+            bool _669 = _657 ? _657 : true;
+            float _672 = weights[abs(1)];
+            if (!_669)
             {
                 weights = _172;
             }
-            bool _679 = _667 ? _667 : true;
-            float _682 = weights[abs(2)];
-            if (!_679)
+            bool _681 = _669 ? _669 : true;
+            float _684 = weights[abs(2)];
+            if (!_681)
             {
                 weights = _172;
             }
-            bool _691 = _679 ? _679 : true;
-            float _694 = weights[abs(3)];
-            if (!_691)
+            bool _693 = _681 ? _681 : true;
+            float _696 = weights[abs(3)];
+            if (!_693)
             {
                 weights = _172;
             }
-            bool _703 = _691 ? _691 : true;
-            float _706 = weights[abs(4)];
-            float _712 = (((((((((_592 + ((_598 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 11u])) + ((_610 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 12u])) + ((_622 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 13u])) + ((_634 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 14u])) + ((_646 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 15u])) + ((_658 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 16u])) + ((_670 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 17u])) + ((_682 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 18u])) + ((_694 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 19u])) + ((_706 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 20u]);
-            if (!_703)
+            bool _705 = _693 ? _693 : true;
+            float _708 = weights[abs(4)];
+            float _714 = (((((((((_594 + ((_600 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 11u])) + ((_612 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 12u])) + ((_624 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 13u])) + ((_636 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 14u])) + ((_648 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 15u])) + ((_660 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 16u])) + ((_672 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 17u])) + ((_684 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 18u])) + ((_696 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 19u])) + ((_708 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 20u]);
+            if (!_705)
             {
                 weights = _172;
             }
-            bool _715 = _703 ? _703 : true;
-            float _718 = weights[abs(5)];
-            if (!_715)
+            bool _717 = _705 ? _705 : true;
+            float _720 = weights[abs(5)];
+            if (!_717)
             {
                 weights = _172;
             }
-            bool _727 = _715 ? _715 : true;
-            float _730 = weights[abs(6)];
-            if (!_727)
+            bool _729 = _717 ? _717 : true;
+            float _732 = weights[abs(6)];
+            if (!_729)
             {
                 weights = _172;
             }
-            bool _739 = _727 ? _727 : true;
-            float _742 = weights[abs(7)];
-            if (!_739)
+            bool _741 = _729 ? _729 : true;
+            float _744 = weights[abs(7)];
+            if (!_741)
             {
                 weights = _172;
             }
-            bool _751 = _739 ? _739 : true;
-            float _754 = weights[abs(8)];
-            if (!_751)
+            bool _753 = _741 ? _741 : true;
+            float _756 = weights[abs(8)];
+            if (!_753)
             {
                 weights = _172;
             }
-            bool _763 = _751 ? _751 : true;
-            float _766 = weights[abs(9)];
-            if (!_763)
+            bool _765 = _753 ? _753 : true;
+            float _768 = weights[abs(9)];
+            if (!_765)
             {
                 weights = _172;
             }
-            bool _775 = _763 ? _763 : true;
-            float _778 = weights[abs(10)];
-            if (!_775)
+            bool _777 = _765 ? _765 : true;
+            float _780 = weights[abs(10)];
+            if (!_777)
             {
                 weights = _172;
             }
-            bool _787 = _775 ? _775 : true;
-            float _790 = weights[abs(11)];
-            if (!_787)
+            bool _789 = _777 ? _777 : true;
+            float _792 = weights[abs(11)];
+            if (!_789)
             {
                 weights = _172;
             }
-            bool _799 = _787 ? _787 : true;
-            float _802 = weights[abs(12)];
-            if (!_799)
+            bool _801 = _789 ? _789 : true;
+            float _804 = weights[abs(12)];
+            if (!_801)
             {
                 weights = _172;
             }
-            bool _811 = _799 ? _799 : true;
-            float _814 = weights[abs(13)];
-            if (!_811)
+            bool _813 = _801 ? _801 : true;
+            float _816 = weights[abs(13)];
+            if (!_813)
             {
                 weights = _172;
             }
-            bool _823 = _811 ? _811 : true;
-            float _826 = weights[abs(14)];
-            float _832 = (((((((((_712 + ((_718 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 21u])) + ((_730 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 22u])) + ((_742 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 23u])) + ((_754 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 24u])) + ((_766 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 25u])) + ((_778 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 26u])) + ((_790 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 27u])) + ((_802 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 28u])) + ((_814 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 29u])) + ((_826 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 30u]);
-            if (!_823)
+            bool _825 = _813 ? _813 : true;
+            float _828 = weights[abs(14)];
+            float _834 = (((((((((_714 + ((_720 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 21u])) + ((_732 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 22u])) + ((_744 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 23u])) + ((_756 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 24u])) + ((_768 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 25u])) + ((_780 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 26u])) + ((_792 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 27u])) + ((_804 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 28u])) + ((_816 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 29u])) + ((_828 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 30u]);
+            if (!_825)
             {
                 weights = _172;
             }
-            bool _835 = _823 ? _823 : true;
-            float _838 = weights[abs(15)];
-            if (!_835)
+            bool _837 = _825 ? _825 : true;
+            float _840 = weights[abs(15)];
+            if (!_837)
             {
                 weights = _172;
             }
-            _455 = _835 ? _835 : true;
-            glowRows[_457][gl_LocalInvocationID.x] = (_832 + ((_838 * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 31u])) + ((weights[abs(16)] * 0.000971817295067012310028076171875) * light[_457][gl_LocalInvocationID.x + 32u]);
+            _457 = _837 ? _837 : true;
+            glowRows[_459][gl_LocalInvocationID.x] = (_834 + ((_840 * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 31u])) + ((weights[abs(16)] * 0.000971817295067012310028076171875) * light[_459][gl_LocalInvocationID.x + 32u]);
         }
-        for (int _858 = _329; _858 < 28; _858 += 16)
+        for (int _860 = _331; _860 < 28; _860 += 16)
         {
-            bool _866 = Uniforms.sampling.w > 0.0;
-            float _892;
-            if (_866)
+            bool _868 = Uniforms.sampling.w > 0.0;
+            float _894;
+            if (_868)
             {
-                int2 _878 = clamp((_322 + int2(int(gl_LocalInvocationID.x), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _892 = float(field._m0[(uint(_878.x) + (Uniforms.width * uint(_878.y))) + (Uniforms.axis * _327)]);
+                int2 _880 = clamp((_324 + int2(int(gl_LocalInvocationID.x), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _894 = float(field._m0[(uint(_880.x) + (Uniforms.width * uint(_880.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _892 = 0.0;
+                _894 = 0.0;
             }
-            int _893 = _858 + 10;
-            uint _895 = gl_LocalInvocationID.x + 10u;
-            float _932;
-            if (_866)
+            int _895 = _860 + 10;
+            uint _897 = gl_LocalInvocationID.x + 10u;
+            float _934;
+            if (_868)
             {
-                int2 _918 = clamp((_322 + int2(int(gl_LocalInvocationID.x + 1u), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _932 = float(field._m0[(uint(_918.x) + (Uniforms.width * uint(_918.y))) + (Uniforms.axis * _327)]);
+                int2 _920 = clamp((_324 + int2(int(gl_LocalInvocationID.x + 1u), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _934 = float(field._m0[(uint(_920.x) + (Uniforms.width * uint(_920.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _932 = 0.0;
+                _934 = 0.0;
             }
-            uint _933 = gl_LocalInvocationID.x + 11u;
-            float _972;
-            if (_866)
+            uint _935 = gl_LocalInvocationID.x + 11u;
+            float _974;
+            if (_868)
             {
-                int2 _958 = clamp((_322 + int2(int(gl_LocalInvocationID.x + 2u), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _972 = float(field._m0[(uint(_958.x) + (Uniforms.width * uint(_958.y))) + (Uniforms.axis * _327)]);
+                int2 _960 = clamp((_324 + int2(int(gl_LocalInvocationID.x + 2u), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _974 = float(field._m0[(uint(_960.x) + (Uniforms.width * uint(_960.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _972 = 0.0;
+                _974 = 0.0;
             }
-            uint _973 = gl_LocalInvocationID.x + 12u;
-            float _1012;
-            if (_866)
+            uint _975 = gl_LocalInvocationID.x + 12u;
+            float _1014;
+            if (_868)
             {
-                int2 _998 = clamp((_322 + int2(int(gl_LocalInvocationID.x + 3u), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _1012 = float(field._m0[(uint(_998.x) + (Uniforms.width * uint(_998.y))) + (Uniforms.axis * _327)]);
+                int2 _1000 = clamp((_324 + int2(int(gl_LocalInvocationID.x + 3u), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _1014 = float(field._m0[(uint(_1000.x) + (Uniforms.width * uint(_1000.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _1012 = 0.0;
+                _1014 = 0.0;
             }
-            float _1052;
-            if (_866)
+            float _1054;
+            if (_868)
             {
-                int2 _1038 = clamp((_322 + int2(int(gl_LocalInvocationID.x + 4u), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _1052 = float(field._m0[(uint(_1038.x) + (Uniforms.width * uint(_1038.y))) + (Uniforms.axis * _327)]);
+                int2 _1040 = clamp((_324 + int2(int(gl_LocalInvocationID.x + 4u), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _1054 = float(field._m0[(uint(_1040.x) + (Uniforms.width * uint(_1040.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _1052 = 0.0;
+                _1054 = 0.0;
             }
-            float _1092;
-            if (_866)
+            float _1094;
+            if (_868)
             {
-                int2 _1078 = clamp((_322 + int2(int(gl_LocalInvocationID.x + 5u), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _1092 = float(field._m0[(uint(_1078.x) + (Uniforms.width * uint(_1078.y))) + (Uniforms.axis * _327)]);
+                int2 _1080 = clamp((_324 + int2(int(gl_LocalInvocationID.x + 5u), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _1094 = float(field._m0[(uint(_1080.x) + (Uniforms.width * uint(_1080.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _1092 = 0.0;
+                _1094 = 0.0;
             }
-            float4 _1106 = (((((float4(light[_893][_895], tint[_858][gl_LocalInvocationID.x], _892) * float(7 - abs(-6))) + (float4(light[_893][_933], tint[_858][gl_LocalInvocationID.x + 1u], _932) * float(7 - abs(-5)))) + (float4(light[_893][_973], tint[_858][gl_LocalInvocationID.x + 2u], _972) * float(7 - abs(-4)))) + (float4(light[_893][gl_LocalInvocationID.x + 13u], tint[_858][gl_LocalInvocationID.x + 3u], _1012) * float(7 - abs(-3)))) + (float4(light[_893][gl_LocalInvocationID.x + 14u], tint[_858][gl_LocalInvocationID.x + 4u], _1052) * float(7 - abs(-2)))) + (float4(light[_893][gl_LocalInvocationID.x + 15u], tint[_858][gl_LocalInvocationID.x + 5u], _1092) * float(7 - abs(-1)));
-            float _1132;
-            if (_866)
+            float4 _1108 = (((((float4(light[_895][_897], tint[_860][gl_LocalInvocationID.x], _894) * float(7 - abs(-6))) + (float4(light[_895][_935], tint[_860][gl_LocalInvocationID.x + 1u], _934) * float(7 - abs(-5)))) + (float4(light[_895][_975], tint[_860][gl_LocalInvocationID.x + 2u], _974) * float(7 - abs(-4)))) + (float4(light[_895][gl_LocalInvocationID.x + 13u], tint[_860][gl_LocalInvocationID.x + 3u], _1014) * float(7 - abs(-3)))) + (float4(light[_895][gl_LocalInvocationID.x + 14u], tint[_860][gl_LocalInvocationID.x + 4u], _1054) * float(7 - abs(-2)))) + (float4(light[_895][gl_LocalInvocationID.x + 15u], tint[_860][gl_LocalInvocationID.x + 5u], _1094) * float(7 - abs(-1)));
+            float _1134;
+            if (_868)
             {
-                int2 _1118 = clamp((_322 + int2(int(gl_LocalInvocationID.x + 6u), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _1132 = float(field._m0[(uint(_1118.x) + (Uniforms.width * uint(_1118.y))) + (Uniforms.axis * _327)]);
+                int2 _1120 = clamp((_324 + int2(int(gl_LocalInvocationID.x + 6u), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _1134 = float(field._m0[(uint(_1120.x) + (Uniforms.width * uint(_1120.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _1132 = 0.0;
+                _1134 = 0.0;
             }
-            float _1172;
-            if (_866)
+            float _1174;
+            if (_868)
             {
-                int2 _1158 = clamp((_322 + int2(int(gl_LocalInvocationID.x + 7u), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _1172 = float(field._m0[(uint(_1158.x) + (Uniforms.width * uint(_1158.y))) + (Uniforms.axis * _327)]);
+                int2 _1160 = clamp((_324 + int2(int(gl_LocalInvocationID.x + 7u), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _1174 = float(field._m0[(uint(_1160.x) + (Uniforms.width * uint(_1160.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _1172 = 0.0;
+                _1174 = 0.0;
             }
-            float _1212;
-            if (_866)
+            float _1214;
+            if (_868)
             {
-                int2 _1198 = clamp((_322 + int2(int(gl_LocalInvocationID.x + 8u), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _1212 = float(field._m0[(uint(_1198.x) + (Uniforms.width * uint(_1198.y))) + (Uniforms.axis * _327)]);
+                int2 _1200 = clamp((_324 + int2(int(gl_LocalInvocationID.x + 8u), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _1214 = float(field._m0[(uint(_1200.x) + (Uniforms.width * uint(_1200.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _1212 = 0.0;
+                _1214 = 0.0;
             }
-            float _1252;
-            if (_866)
+            float _1254;
+            if (_868)
             {
-                int2 _1238 = clamp((_322 + int2(int(gl_LocalInvocationID.x + 9u), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _1252 = float(field._m0[(uint(_1238.x) + (Uniforms.width * uint(_1238.y))) + (Uniforms.axis * _327)]);
+                int2 _1240 = clamp((_324 + int2(int(gl_LocalInvocationID.x + 9u), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _1254 = float(field._m0[(uint(_1240.x) + (Uniforms.width * uint(_1240.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _1252 = 0.0;
+                _1254 = 0.0;
             }
-            float _1291;
-            if (_866)
+            float _1293;
+            if (_868)
             {
-                int2 _1277 = clamp((_322 + int2(int(_895), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _1291 = float(field._m0[(uint(_1277.x) + (Uniforms.width * uint(_1277.y))) + (Uniforms.axis * _327)]);
+                int2 _1279 = clamp((_324 + int2(int(_897), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _1293 = float(field._m0[(uint(_1279.x) + (Uniforms.width * uint(_1279.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _1291 = 0.0;
+                _1293 = 0.0;
             }
-            float _1329;
-            if (_866)
+            float _1331;
+            if (_868)
             {
-                int2 _1315 = clamp((_322 + int2(int(_933), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _1329 = float(field._m0[(uint(_1315.x) + (Uniforms.width * uint(_1315.y))) + (Uniforms.axis * _327)]);
+                int2 _1317 = clamp((_324 + int2(int(_935), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _1331 = float(field._m0[(uint(_1317.x) + (Uniforms.width * uint(_1317.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _1329 = 0.0;
+                _1331 = 0.0;
             }
-            float4 _1342 = (((((_1106 + (float4(light[_893][gl_LocalInvocationID.x + 16u], tint[_858][gl_LocalInvocationID.x + 6u], _1132) * float(7 - abs(0)))) + (float4(light[_893][gl_LocalInvocationID.x + 17u], tint[_858][gl_LocalInvocationID.x + 7u], _1172) * float(7 - abs(1)))) + (float4(light[_893][gl_LocalInvocationID.x + 18u], tint[_858][gl_LocalInvocationID.x + 8u], _1212) * float(7 - abs(2)))) + (float4(light[_893][gl_LocalInvocationID.x + 19u], tint[_858][gl_LocalInvocationID.x + 9u], _1252) * float(7 - abs(3)))) + (float4(light[_893][gl_LocalInvocationID.x + 20u], tint[_858][_895], _1291) * float(7 - abs(4)))) + (float4(light[_893][gl_LocalInvocationID.x + 21u], tint[_858][_933], _1329) * float(7 - abs(5)));
-            float _1367;
-            if (_866)
+            float4 _1344 = (((((_1108 + (float4(light[_895][gl_LocalInvocationID.x + 16u], tint[_860][gl_LocalInvocationID.x + 6u], _1134) * float(7 - abs(0)))) + (float4(light[_895][gl_LocalInvocationID.x + 17u], tint[_860][gl_LocalInvocationID.x + 7u], _1174) * float(7 - abs(1)))) + (float4(light[_895][gl_LocalInvocationID.x + 18u], tint[_860][gl_LocalInvocationID.x + 8u], _1214) * float(7 - abs(2)))) + (float4(light[_895][gl_LocalInvocationID.x + 19u], tint[_860][gl_LocalInvocationID.x + 9u], _1254) * float(7 - abs(3)))) + (float4(light[_895][gl_LocalInvocationID.x + 20u], tint[_860][_897], _1293) * float(7 - abs(4)))) + (float4(light[_895][gl_LocalInvocationID.x + 21u], tint[_860][_935], _1331) * float(7 - abs(5)));
+            float _1369;
+            if (_868)
             {
-                int2 _1353 = clamp((_322 + int2(int(_973), _858)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
-                _1367 = float(field._m0[(uint(_1353.x) + (Uniforms.width * uint(_1353.y))) + (Uniforms.axis * _327)]);
+                int2 _1355 = clamp((_324 + int2(int(_975), _860)) - int2(6), int2(0), int2(int(Uniforms.width), int(Uniforms.height)) - int2(1));
+                _1369 = float(field._m0[(uint(_1355.x) + (Uniforms.width * uint(_1355.y))) + (Uniforms.axis * _329)]);
             }
             else
             {
-                _1367 = 0.0;
+                _1369 = 0.0;
             }
-            diffuseRows[_858][gl_LocalInvocationID.x] = (_1342 + (float4(light[_893][gl_LocalInvocationID.x + 22u], tint[_858][_973], _1367) * float(7 - abs(6)))) * float4(0.02040816284716129302978515625);
+            diffuseRows[_860][gl_LocalInvocationID.x] = (_1344 + (float4(light[_895][gl_LocalInvocationID.x + 22u], tint[_860][_975], _1369) * float(7 - abs(6)))) * float4(0.02040816284716129302978515625);
         }
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        uint2 _1383 = _321 + gl_LocalInvocationID.xy;
-        uint _1384 = _1383.x;
-        bool _1390;
-        if (_1384 < Uniforms.width)
+        uint2 _1385 = _323 + gl_LocalInvocationID.xy;
+        uint _1386 = _1385.x;
+        bool _1392;
+        if (_1386 < Uniforms.width)
         {
-            _1390 = _1383.y >= Uniforms.height;
+            _1392 = _1385.y >= Uniforms.height;
         }
         else
         {
-            _1390 = true;
+            _1392 = true;
         }
-        if (_1390)
+        if (_1392)
         {
             break;
         }
-        int _1396 = abs(-6);
-        uint _1400 = gl_LocalInvocationID.y + 1u;
-        int _1403 = abs(-5);
-        uint _1408 = gl_LocalInvocationID.y + 2u;
-        int _1411 = abs(-4);
-        uint _1416 = gl_LocalInvocationID.y + 3u;
-        int _1419 = abs(-3);
-        uint _1424 = gl_LocalInvocationID.y + 4u;
-        int _1427 = abs(-2);
-        uint _1432 = gl_LocalInvocationID.y + 5u;
-        int _1435 = abs(-1);
-        uint _1440 = gl_LocalInvocationID.y + 6u;
-        int _1443 = abs(0);
-        uint _1448 = gl_LocalInvocationID.y + 7u;
-        int _1451 = abs(1);
-        uint _1456 = gl_LocalInvocationID.y + 8u;
-        int _1459 = abs(2);
-        float4 _1463 = ((((((((diffuseRows[gl_LocalInvocationID.y][gl_LocalInvocationID.x] * float(7 - _1396)) + (diffuseRows[_1400][gl_LocalInvocationID.x] * float(7 - _1403))) + (diffuseRows[_1408][gl_LocalInvocationID.x] * float(7 - _1411))) + (diffuseRows[_1416][gl_LocalInvocationID.x] * float(7 - _1419))) + (diffuseRows[_1424][gl_LocalInvocationID.x] * float(7 - _1427))) + (diffuseRows[_1432][gl_LocalInvocationID.x] * float(7 - _1435))) + (diffuseRows[_1440][gl_LocalInvocationID.x] * float(7 - _1443))) + (diffuseRows[_1448][gl_LocalInvocationID.x] * float(7 - _1451))) + (diffuseRows[_1456][gl_LocalInvocationID.x] * float(7 - _1459));
-        uint _1464 = gl_LocalInvocationID.y + 9u;
-        int _1467 = abs(3);
-        uint _1472 = gl_LocalInvocationID.y + 10u;
-        int _1475 = abs(4);
-        uint _1480 = gl_LocalInvocationID.y + 11u;
-        int _1483 = abs(5);
-        uint _1488 = gl_LocalInvocationID.y + 12u;
-        int _1491 = abs(6);
-        float4 _1496 = ((((_1463 + (diffuseRows[_1464][gl_LocalInvocationID.x] * float(7 - _1467))) + (diffuseRows[_1472][gl_LocalInvocationID.x] * float(7 - _1475))) + (diffuseRows[_1480][gl_LocalInvocationID.x] * float(7 - _1483))) + (diffuseRows[_1488][gl_LocalInvocationID.x] * float(7 - _1491))) * float4(0.02040816284716129302978515625);
-        if (!_454)
+        int _1398 = abs(-6);
+        uint _1402 = gl_LocalInvocationID.y + 1u;
+        int _1405 = abs(-5);
+        uint _1410 = gl_LocalInvocationID.y + 2u;
+        int _1413 = abs(-4);
+        uint _1418 = gl_LocalInvocationID.y + 3u;
+        int _1421 = abs(-3);
+        uint _1426 = gl_LocalInvocationID.y + 4u;
+        int _1429 = abs(-2);
+        uint _1434 = gl_LocalInvocationID.y + 5u;
+        int _1437 = abs(-1);
+        uint _1442 = gl_LocalInvocationID.y + 6u;
+        int _1445 = abs(0);
+        uint _1450 = gl_LocalInvocationID.y + 7u;
+        int _1453 = abs(1);
+        uint _1458 = gl_LocalInvocationID.y + 8u;
+        int _1461 = abs(2);
+        float4 _1465 = ((((((((diffuseRows[gl_LocalInvocationID.y][gl_LocalInvocationID.x] * float(7 - _1398)) + (diffuseRows[_1402][gl_LocalInvocationID.x] * float(7 - _1405))) + (diffuseRows[_1410][gl_LocalInvocationID.x] * float(7 - _1413))) + (diffuseRows[_1418][gl_LocalInvocationID.x] * float(7 - _1421))) + (diffuseRows[_1426][gl_LocalInvocationID.x] * float(7 - _1429))) + (diffuseRows[_1434][gl_LocalInvocationID.x] * float(7 - _1437))) + (diffuseRows[_1442][gl_LocalInvocationID.x] * float(7 - _1445))) + (diffuseRows[_1450][gl_LocalInvocationID.x] * float(7 - _1453))) + (diffuseRows[_1458][gl_LocalInvocationID.x] * float(7 - _1461));
+        uint _1466 = gl_LocalInvocationID.y + 9u;
+        int _1469 = abs(3);
+        uint _1474 = gl_LocalInvocationID.y + 10u;
+        int _1477 = abs(4);
+        uint _1482 = gl_LocalInvocationID.y + 11u;
+        int _1485 = abs(5);
+        uint _1490 = gl_LocalInvocationID.y + 12u;
+        int _1493 = abs(6);
+        float4 _1498 = ((((_1465 + (diffuseRows[_1466][gl_LocalInvocationID.x] * float(7 - _1469))) + (diffuseRows[_1474][gl_LocalInvocationID.x] * float(7 - _1477))) + (diffuseRows[_1482][gl_LocalInvocationID.x] * float(7 - _1485))) + (diffuseRows[_1490][gl_LocalInvocationID.x] * float(7 - _1493))) * float4(0.02040816284716129302978515625);
+        if (!_456)
         {
             weights = _172;
         }
-        bool _1499 = _454 ? _454 : true;
-        float _1502 = weights[abs(-16)];
-        if (!_1499)
+        bool _1501 = _456 ? _456 : true;
+        float _1504 = weights[abs(-16)];
+        if (!_1501)
         {
             weights = _172;
         }
-        bool _1509 = _1499 ? _1499 : true;
-        float _1512 = weights[abs(-15)];
-        if (!_1509)
+        bool _1511 = _1501 ? _1501 : true;
+        float _1514 = weights[abs(-15)];
+        if (!_1511)
         {
             weights = _172;
         }
-        bool _1520 = _1509 ? _1509 : true;
-        float _1523 = weights[abs(-14)];
-        if (!_1520)
+        bool _1522 = _1511 ? _1511 : true;
+        float _1525 = weights[abs(-14)];
+        if (!_1522)
         {
             weights = _172;
         }
-        bool _1531 = _1520 ? _1520 : true;
-        float _1534 = weights[abs(-13)];
-        if (!_1531)
+        bool _1533 = _1522 ? _1522 : true;
+        float _1536 = weights[abs(-13)];
+        if (!_1533)
         {
             weights = _172;
         }
-        bool _1542 = _1531 ? _1531 : true;
-        float _1545 = weights[abs(-12)];
-        if (!_1542)
+        bool _1544 = _1533 ? _1533 : true;
+        float _1547 = weights[abs(-12)];
+        if (!_1544)
         {
             weights = _172;
         }
-        bool _1553 = _1542 ? _1542 : true;
-        float _1556 = weights[abs(-11)];
-        if (!_1553)
+        bool _1555 = _1544 ? _1544 : true;
+        float _1558 = weights[abs(-11)];
+        if (!_1555)
         {
             weights = _172;
         }
-        bool _1564 = _1553 ? _1553 : true;
-        float _1567 = weights[abs(-10)];
-        if (!_1564)
+        bool _1566 = _1555 ? _1555 : true;
+        float _1569 = weights[abs(-10)];
+        if (!_1566)
         {
             weights = _172;
         }
-        bool _1575 = _1564 ? _1564 : true;
-        float _1578 = weights[abs(-9)];
-        if (!_1575)
+        bool _1577 = _1566 ? _1566 : true;
+        float _1580 = weights[abs(-9)];
+        if (!_1577)
         {
             weights = _172;
         }
-        bool _1586 = _1575 ? _1575 : true;
-        float _1589 = weights[abs(-8)];
-        if (!_1586)
+        bool _1588 = _1577 ? _1577 : true;
+        float _1591 = weights[abs(-8)];
+        if (!_1588)
         {
             weights = _172;
         }
-        bool _1597 = _1586 ? _1586 : true;
-        float _1600 = weights[abs(-7)];
-        if (!_1597)
+        bool _1599 = _1588 ? _1588 : true;
+        float _1602 = weights[abs(-7)];
+        if (!_1599)
         {
             weights = _172;
         }
-        bool _1608 = _1597 ? _1597 : true;
-        float _1610 = weights[_1396];
-        float _1615 = (((((((((((_1502 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y][gl_LocalInvocationID.x]) + ((_1512 * 0.000971817295067012310028076171875) * glowRows[_1400][gl_LocalInvocationID.x])) + ((_1523 * 0.000971817295067012310028076171875) * glowRows[_1408][gl_LocalInvocationID.x])) + ((_1534 * 0.000971817295067012310028076171875) * glowRows[_1416][gl_LocalInvocationID.x])) + ((_1545 * 0.000971817295067012310028076171875) * glowRows[_1424][gl_LocalInvocationID.x])) + ((_1556 * 0.000971817295067012310028076171875) * glowRows[_1432][gl_LocalInvocationID.x])) + ((_1567 * 0.000971817295067012310028076171875) * glowRows[_1440][gl_LocalInvocationID.x])) + ((_1578 * 0.000971817295067012310028076171875) * glowRows[_1448][gl_LocalInvocationID.x])) + ((_1589 * 0.000971817295067012310028076171875) * glowRows[_1456][gl_LocalInvocationID.x])) + ((_1600 * 0.000971817295067012310028076171875) * glowRows[_1464][gl_LocalInvocationID.x])) + ((_1610 * 0.000971817295067012310028076171875) * glowRows[_1472][gl_LocalInvocationID.x]);
-        if (!_1608)
+        bool _1610 = _1599 ? _1599 : true;
+        float _1612 = weights[_1398];
+        float _1617 = (((((((((((_1504 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y][gl_LocalInvocationID.x]) + ((_1514 * 0.000971817295067012310028076171875) * glowRows[_1402][gl_LocalInvocationID.x])) + ((_1525 * 0.000971817295067012310028076171875) * glowRows[_1410][gl_LocalInvocationID.x])) + ((_1536 * 0.000971817295067012310028076171875) * glowRows[_1418][gl_LocalInvocationID.x])) + ((_1547 * 0.000971817295067012310028076171875) * glowRows[_1426][gl_LocalInvocationID.x])) + ((_1558 * 0.000971817295067012310028076171875) * glowRows[_1434][gl_LocalInvocationID.x])) + ((_1569 * 0.000971817295067012310028076171875) * glowRows[_1442][gl_LocalInvocationID.x])) + ((_1580 * 0.000971817295067012310028076171875) * glowRows[_1450][gl_LocalInvocationID.x])) + ((_1591 * 0.000971817295067012310028076171875) * glowRows[_1458][gl_LocalInvocationID.x])) + ((_1602 * 0.000971817295067012310028076171875) * glowRows[_1466][gl_LocalInvocationID.x])) + ((_1612 * 0.000971817295067012310028076171875) * glowRows[_1474][gl_LocalInvocationID.x]);
+        if (!_1610)
         {
             weights = _172;
         }
-        bool _1618 = _1608 ? _1608 : true;
-        float _1620 = weights[_1403];
-        if (!_1618)
+        bool _1620 = _1610 ? _1610 : true;
+        float _1622 = weights[_1405];
+        if (!_1620)
         {
             weights = _172;
         }
-        bool _1628 = _1618 ? _1618 : true;
-        float _1630 = weights[_1411];
-        if (!_1628)
+        bool _1630 = _1620 ? _1620 : true;
+        float _1632 = weights[_1413];
+        if (!_1630)
         {
             weights = _172;
         }
-        bool _1638 = _1628 ? _1628 : true;
-        float _1640 = weights[_1419];
-        if (!_1638)
+        bool _1640 = _1630 ? _1630 : true;
+        float _1642 = weights[_1421];
+        if (!_1640)
         {
             weights = _172;
         }
-        bool _1649 = _1638 ? _1638 : true;
-        float _1651 = weights[_1427];
-        if (!_1649)
+        bool _1651 = _1640 ? _1640 : true;
+        float _1653 = weights[_1429];
+        if (!_1651)
         {
             weights = _172;
         }
-        bool _1660 = _1649 ? _1649 : true;
-        float _1662 = weights[_1435];
-        uint _1664 = gl_LocalInvocationID.y + 15u;
-        if (!_1660)
+        bool _1662 = _1651 ? _1651 : true;
+        float _1664 = weights[_1437];
+        uint _1666 = gl_LocalInvocationID.y + 15u;
+        if (!_1662)
         {
             weights = _172;
         }
-        bool _1671 = _1660 ? _1660 : true;
-        float _1673 = weights[_1443];
-        uint _1675 = gl_LocalInvocationID.y + 16u;
-        if (!_1671)
+        bool _1673 = _1662 ? _1662 : true;
+        float _1675 = weights[_1445];
+        uint _1677 = gl_LocalInvocationID.y + 16u;
+        if (!_1673)
         {
             weights = _172;
         }
-        bool _1682 = _1671 ? _1671 : true;
-        float _1684 = weights[_1451];
-        uint _1686 = gl_LocalInvocationID.y + 17u;
-        if (!_1682)
+        bool _1684 = _1673 ? _1673 : true;
+        float _1686 = weights[_1453];
+        uint _1688 = gl_LocalInvocationID.y + 17u;
+        if (!_1684)
         {
             weights = _172;
         }
-        bool _1693 = _1682 ? _1682 : true;
-        float _1695 = weights[_1459];
-        if (!_1693)
+        bool _1695 = _1684 ? _1684 : true;
+        float _1697 = weights[_1461];
+        if (!_1695)
         {
             weights = _172;
         }
-        bool _1704 = _1693 ? _1693 : true;
-        float _1706 = weights[_1467];
-        if (!_1704)
+        bool _1706 = _1695 ? _1695 : true;
+        float _1708 = weights[_1469];
+        if (!_1706)
         {
             weights = _172;
         }
-        bool _1715 = _1704 ? _1704 : true;
-        float _1717 = weights[_1475];
-        float _1723 = (((((((((_1615 + ((_1620 * 0.000971817295067012310028076171875) * glowRows[_1480][gl_LocalInvocationID.x])) + ((_1630 * 0.000971817295067012310028076171875) * glowRows[_1488][gl_LocalInvocationID.x])) + ((_1640 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 13u][gl_LocalInvocationID.x])) + ((_1651 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 14u][gl_LocalInvocationID.x])) + ((_1662 * 0.000971817295067012310028076171875) * glowRows[_1664][gl_LocalInvocationID.x])) + ((_1673 * 0.000971817295067012310028076171875) * glowRows[_1675][gl_LocalInvocationID.x])) + ((_1684 * 0.000971817295067012310028076171875) * glowRows[_1686][gl_LocalInvocationID.x])) + ((_1695 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 18u][gl_LocalInvocationID.x])) + ((_1706 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 19u][gl_LocalInvocationID.x])) + ((_1717 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 20u][gl_LocalInvocationID.x]);
-        if (!_1715)
+        bool _1717 = _1706 ? _1706 : true;
+        float _1719 = weights[_1477];
+        float _1725 = (((((((((_1617 + ((_1622 * 0.000971817295067012310028076171875) * glowRows[_1482][gl_LocalInvocationID.x])) + ((_1632 * 0.000971817295067012310028076171875) * glowRows[_1490][gl_LocalInvocationID.x])) + ((_1642 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 13u][gl_LocalInvocationID.x])) + ((_1653 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 14u][gl_LocalInvocationID.x])) + ((_1664 * 0.000971817295067012310028076171875) * glowRows[_1666][gl_LocalInvocationID.x])) + ((_1675 * 0.000971817295067012310028076171875) * glowRows[_1677][gl_LocalInvocationID.x])) + ((_1686 * 0.000971817295067012310028076171875) * glowRows[_1688][gl_LocalInvocationID.x])) + ((_1697 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 18u][gl_LocalInvocationID.x])) + ((_1708 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 19u][gl_LocalInvocationID.x])) + ((_1719 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 20u][gl_LocalInvocationID.x]);
+        if (!_1717)
         {
             weights = _172;
         }
-        bool _1726 = _1715 ? _1715 : true;
-        float _1728 = weights[_1483];
-        if (!_1726)
+        bool _1728 = _1717 ? _1717 : true;
+        float _1730 = weights[_1485];
+        if (!_1728)
         {
             weights = _172;
         }
-        bool _1737 = _1726 ? _1726 : true;
-        float _1739 = weights[_1491];
-        if (!_1737)
+        bool _1739 = _1728 ? _1728 : true;
+        float _1741 = weights[_1493];
+        if (!_1739)
         {
             weights = _172;
         }
-        bool _1748 = _1737 ? _1737 : true;
-        float _1751 = weights[abs(7)];
-        if (!_1748)
+        bool _1750 = _1739 ? _1739 : true;
+        float _1753 = weights[abs(7)];
+        if (!_1750)
         {
             weights = _172;
         }
-        bool _1760 = _1748 ? _1748 : true;
-        float _1763 = weights[abs(8)];
-        if (!_1760)
+        bool _1762 = _1750 ? _1750 : true;
+        float _1765 = weights[abs(8)];
+        if (!_1762)
         {
             weights = _172;
         }
-        bool _1772 = _1760 ? _1760 : true;
-        float _1775 = weights[abs(9)];
-        if (!_1772)
+        bool _1774 = _1762 ? _1762 : true;
+        float _1777 = weights[abs(9)];
+        if (!_1774)
         {
             weights = _172;
         }
-        bool _1784 = _1772 ? _1772 : true;
-        float _1787 = weights[abs(10)];
-        if (!_1784)
+        bool _1786 = _1774 ? _1774 : true;
+        float _1789 = weights[abs(10)];
+        if (!_1786)
         {
             weights = _172;
         }
-        bool _1796 = _1784 ? _1784 : true;
-        float _1799 = weights[abs(11)];
-        if (!_1796)
+        bool _1798 = _1786 ? _1786 : true;
+        float _1801 = weights[abs(11)];
+        if (!_1798)
         {
             weights = _172;
         }
-        bool _1808 = _1796 ? _1796 : true;
-        float _1811 = weights[abs(12)];
-        if (!_1808)
+        bool _1810 = _1798 ? _1798 : true;
+        float _1813 = weights[abs(12)];
+        if (!_1810)
         {
             weights = _172;
         }
-        bool _1820 = _1808 ? _1808 : true;
-        float _1823 = weights[abs(13)];
-        if (!_1820)
+        bool _1822 = _1810 ? _1810 : true;
+        float _1825 = weights[abs(13)];
+        if (!_1822)
         {
             weights = _172;
         }
-        bool _1832 = _1820 ? _1820 : true;
-        float _1835 = weights[abs(14)];
-        float _1841 = (((((((((_1723 + ((_1728 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 21u][gl_LocalInvocationID.x])) + ((_1739 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 22u][gl_LocalInvocationID.x])) + ((_1751 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 23u][gl_LocalInvocationID.x])) + ((_1763 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 24u][gl_LocalInvocationID.x])) + ((_1775 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 25u][gl_LocalInvocationID.x])) + ((_1787 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 26u][gl_LocalInvocationID.x])) + ((_1799 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 27u][gl_LocalInvocationID.x])) + ((_1811 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 28u][gl_LocalInvocationID.x])) + ((_1823 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 29u][gl_LocalInvocationID.x])) + ((_1835 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 30u][gl_LocalInvocationID.x]);
-        if (!_1832)
+        bool _1834 = _1822 ? _1822 : true;
+        float _1837 = weights[abs(14)];
+        float _1843 = (((((((((_1725 + ((_1730 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 21u][gl_LocalInvocationID.x])) + ((_1741 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 22u][gl_LocalInvocationID.x])) + ((_1753 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 23u][gl_LocalInvocationID.x])) + ((_1765 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 24u][gl_LocalInvocationID.x])) + ((_1777 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 25u][gl_LocalInvocationID.x])) + ((_1789 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 26u][gl_LocalInvocationID.x])) + ((_1801 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 27u][gl_LocalInvocationID.x])) + ((_1813 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 28u][gl_LocalInvocationID.x])) + ((_1825 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 29u][gl_LocalInvocationID.x])) + ((_1837 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 30u][gl_LocalInvocationID.x]);
+        if (!_1834)
         {
             weights = _172;
         }
-        float _1847 = weights[abs(15)];
-        if (!(_1832 ? _1832 : true))
+        float _1849 = weights[abs(15)];
+        if (!(_1834 ? _1834 : true))
         {
             weights = _172;
         }
-        uint _1865 = gl_LocalInvocationID.x + 15u;
-        uint _1868 = gl_LocalInvocationID.x + 16u;
-        uint _1872 = gl_LocalInvocationID.x + 17u;
-        float _1896 = _1496.x;
-        uint _1928;
+        uint _1867 = gl_LocalInvocationID.x + 15u;
+        uint _1870 = gl_LocalInvocationID.x + 16u;
+        uint _1874 = gl_LocalInvocationID.x + 17u;
+        float _1898 = _1498.x;
+        uint _1930;
         do
         {
             if (Uniforms.count > 128000000u)
             {
-                _1928 = 1024u;
+                _1930 = 1024u;
                 break;
             }
             if (Uniforms.count > 64000000u)
             {
-                _1928 = 32u;
+                _1930 = 32u;
                 break;
             }
             if (Uniforms.count > 32000000u)
             {
-                _1928 = 64u;
+                _1930 = 64u;
                 break;
             }
             if (Uniforms.count > 16000000u)
             {
-                _1928 = 128u;
+                _1930 = 128u;
                 break;
             }
             if (Uniforms.count > 8000000u)
             {
-                _1928 = 256u;
+                _1930 = 256u;
                 break;
             }
-            _1928 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            _1930 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
             break;
         } while(false);
-        float4 _1932 = float4(light[_1675][_1868], ((((((((light[_1664][_1865] + light[_1664][_1868]) + light[_1664][_1872]) + light[_1675][_1865]) + light[_1675][_1868]) + light[_1675][_1872]) + light[_1686][_1865]) + light[_1686][_1868]) + light[_1686][_1872]) * 0.111111111938953399658203125, _1896, (_1841 + ((_1847 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 31u][gl_LocalInvocationID.x])) + ((weights[abs(16)] * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 32u][gl_LocalInvocationID.x])) * ((Uniforms.densityScale * precise::max(1.0, 1.89999997615814208984375 * (Uniforms.shell.w + 0.12999999523162841796875))) * (1024.0 / float(_1928)));
-        float4 _1937;
+        float4 _1934 = float4(light[_1677][_1870], ((((((((light[_1666][_1867] + light[_1666][_1870]) + light[_1666][_1874]) + light[_1677][_1867]) + light[_1677][_1870]) + light[_1677][_1874]) + light[_1688][_1867]) + light[_1688][_1870]) + light[_1688][_1874]) * 0.111111111938953399658203125, _1898, (_1843 + ((_1849 * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 31u][gl_LocalInvocationID.x])) + ((weights[abs(16)] * 0.000971817295067012310028076171875) * glowRows[gl_LocalInvocationID.y + 32u][gl_LocalInvocationID.x])) * ((Uniforms.densityScale * precise::max(1.0, 1.89999997615814208984375 * (Uniforms.shell.w + 0.12999999523162841796875))) * (1024.0 / float(_1930)));
+        float4 _1939;
         if (Uniforms.shell.w > 0.0)
         {
-            _1937 = powr(_1932, float4(1.2400000095367431640625));
+            _1939 = powr(_1934, float4(1.2400000095367431640625));
         }
         else
         {
-            _1937 = _1932;
+            _1939 = _1934;
         }
-        float4 _1942 = log2(float4(1.0) + (_1937 * Uniforms.exposure));
-        float _1943 = _1942.z;
-        float _1944 = smoothstep(0.37999999523162841796875, 2.099999904632568359375, _1943);
-        float _1945 = _1942.y;
-        float _1948 = 0.125 + (0.25 * _1944);
-        float _1960;
+        float4 _1944 = log2(float4(1.0) + (_1939 * Uniforms.exposure));
+        float _1945 = _1944.z;
+        float _1946 = smoothstep(0.37999999523162841796875, 2.099999904632568359375, _1945);
+        float _1947 = _1944.y;
+        float _1950 = 0.125 + (0.25 * _1946);
+        float _1962;
         if (Uniforms.style.y <= 0.5)
         {
-            _1960 = (2.0 * Uniforms.style.y) * _1948;
+            _1962 = (2.0 * Uniforms.style.y) * _1950;
         }
         else
         {
-            _1960 = mix(_1948, 1.0, (2.0 * Uniforms.style.y) - 1.0);
+            _1962 = mix(_1950, 1.0, (2.0 * Uniforms.style.y) - 1.0);
         }
-        float _1961 = _1942.x;
-        float _1969 = _1942.w;
-        float _1980 = precise::max(9.9999997473787516355514526367188e-06, _1896);
-        float _1985 = fast::clamp((((_1496.y / _1980) - 0.5) * 3.2999999523162841796875) + 0.5, 0.0, 1.0);
-        float _1988 = smoothstep(0.25, 0.7599999904632568359375, _1496.z / _1980);
-        float _2003 = ((mix(mix(_1943, _1945, 0.5299999713897705078125), _1961, _1960) * (0.839999973773956298828125 + (0.180000007152557373046875 * _1944))) + ((0.1599999964237213134765625 * Uniforms.style.z) * _1969)) * 0.921875;
-        bool _2010;
+        float _1963 = _1944.x;
+        float _1971 = _1944.w;
+        float _1982 = precise::max(9.9999997473787516355514526367188e-06, _1898);
+        float _1987 = fast::clamp((((_1498.y / _1982) - 0.5) * 3.2999999523162841796875) + 0.5, 0.0, 1.0);
+        float _1990 = smoothstep(0.25, 0.7599999904632568359375, _1498.z / _1982);
+        float _2005 = ((mix(mix(_1945, _1947, 0.5299999713897705078125), _1963, _1962) * (0.839999973773956298828125 + (0.180000007152557373046875 * _1946))) + ((0.1599999964237213134765625 * Uniforms.style.z) * _1971)) * 0.921875;
+        bool _2012;
         if (Uniforms.sampling.z > 0.0)
         {
-            _2010 = _2003 > 4.099999904632568359375;
+            _2012 = _2005 > 4.099999904632568359375;
         }
         else
         {
-            _2010 = false;
+            _2012 = false;
         }
-        float _2019;
-        if (_2010)
+        float _2021;
+        if (_2012)
         {
-            float _2013 = _2003 - 4.099999904632568359375;
-            _2019 = 4.099999904632568359375 + (_2013 / (1.0 + ((Uniforms.sampling.z * _2013) * 0.2127659618854522705078125)));
+            float _2015 = _2005 - 4.099999904632568359375;
+            _2021 = 4.099999904632568359375 + (_2015 / (1.0 + ((Uniforms.sampling.z * _2015) * 0.2127659618854522705078125)));
         }
         else
         {
-            _2019 = _2003;
+            _2021 = _2005;
         }
-        float3 _2221;
+        float3 _2223;
         if (Uniforms.style.x == 4.0)
         {
-            float3 _2220;
+            float3 _2222;
             do
             {
-                if (_2019 < 0.300000011920928955078125)
+                if (_2021 < 0.300000011920928955078125)
                 {
-                    _2220 = mix(float3(0.0, 2.0, 10.0), float3(11.0, 22.0, 56.0), float3(fast::clamp(_2019 * 3.3333332538604736328125, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2222 = mix(float3(0.0, 2.0, 10.0), float3(11.0, 22.0, 56.0), float3(fast::clamp(_2021 * 3.3333332538604736328125, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 0.949999988079071044921875)
+                if (_2021 < 0.949999988079071044921875)
                 {
-                    _2220 = mix(float3(11.0, 22.0, 56.0), float3(48.0, 71.0, 145.0), float3(fast::clamp((_2019 - 0.300000011920928955078125) * 1.53846156597137451171875, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2222 = mix(float3(11.0, 22.0, 56.0), float3(48.0, 71.0, 145.0), float3(fast::clamp((_2021 - 0.300000011920928955078125) * 1.53846156597137451171875, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 1.7000000476837158203125)
+                if (_2021 < 1.7000000476837158203125)
                 {
-                    _2220 = mix(float3(48.0, 71.0, 145.0), float3(98.0, 89.0, 172.0), float3(fast::clamp((_2019 - 0.949999988079071044921875) * 1.3333332538604736328125, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2222 = mix(float3(48.0, 71.0, 145.0), float3(98.0, 89.0, 172.0), float3(fast::clamp((_2021 - 0.949999988079071044921875) * 1.3333332538604736328125, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 2.599999904632568359375)
+                if (_2021 < 2.599999904632568359375)
                 {
-                    _2220 = mix(float3(98.0, 89.0, 172.0), float3(188.0, 117.0, 189.0), float3(fast::clamp((_2019 - 1.7000000476837158203125) * 1.11111128330230712890625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2222 = mix(float3(98.0, 89.0, 172.0), float3(188.0, 117.0, 189.0), float3(fast::clamp((_2021 - 1.7000000476837158203125) * 1.11111128330230712890625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 3.7999999523162841796875)
+                if (_2021 < 3.7999999523162841796875)
                 {
-                    _2220 = mix(float3(188.0, 117.0, 189.0), float3(251.0, 161.0, 147.0), float3(fast::clamp((_2019 - 2.599999904632568359375) * 0.833333313465118408203125, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2222 = mix(float3(188.0, 117.0, 189.0), float3(251.0, 161.0, 147.0), float3(fast::clamp((_2021 - 2.599999904632568359375) * 0.833333313465118408203125, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 5.5)
+                if (_2021 < 5.5)
                 {
-                    _2220 = mix(float3(251.0, 161.0, 147.0), float3(255.0, 206.0, 132.0), float3(fast::clamp((_2019 - 3.7999999523162841796875) * 0.58823525905609130859375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2222 = mix(float3(251.0, 161.0, 147.0), float3(255.0, 206.0, 132.0), float3(fast::clamp((_2021 - 3.7999999523162841796875) * 0.58823525905609130859375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 7.5)
+                if (_2021 < 7.5)
                 {
-                    _2220 = mix(float3(255.0, 206.0, 132.0), float3(255.0, 230.0, 190.0), float3(fast::clamp((_2019 - 5.5) * 0.5, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2222 = mix(float3(255.0, 206.0, 132.0), float3(255.0, 230.0, 190.0), float3(fast::clamp((_2021 - 5.5) * 0.5, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                _2220 = mix(float3(255.0, 230.0, 190.0), float3(255.0), float3(fast::clamp((_2019 - 7.5) * 0.4000000059604644775390625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                _2222 = mix(float3(255.0, 230.0, 190.0), float3(255.0), float3(fast::clamp((_2021 - 7.5) * 0.4000000059604644775390625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                 break;
             } while(false);
-            _2221 = _2220;
+            _2223 = _2222;
         }
         else
         {
-            float3 _2085;
+            float3 _2087;
             do
             {
-                if (_2019 < 0.2700000107288360595703125)
+                if (_2021 < 0.2700000107288360595703125)
                 {
-                    _2085 = mix(float3(1.0, 4.0, 12.0), float3(6.0, 21.0, 54.0), float3(fast::clamp(_2019 * 3.7037036418914794921875, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2087 = mix(float3(1.0, 4.0, 12.0), float3(6.0, 21.0, 54.0), float3(fast::clamp(_2021 * 3.7037036418914794921875, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 0.800000011920928955078125)
+                if (_2021 < 0.800000011920928955078125)
                 {
-                    _2085 = mix(float3(6.0, 21.0, 54.0), float3(24.0, 63.0, 132.0), float3(fast::clamp((_2019 - 0.2700000107288360595703125) * 1.88679254055023193359375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2087 = mix(float3(6.0, 21.0, 54.0), float3(24.0, 63.0, 132.0), float3(fast::clamp((_2021 - 0.2700000107288360595703125) * 1.88679254055023193359375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 1.60000002384185791015625)
+                if (_2021 < 1.60000002384185791015625)
                 {
-                    _2085 = mix(float3(24.0, 63.0, 132.0), float3(42.0, 136.0, 195.0), float3(fast::clamp((_2019 - 0.800000011920928955078125) * 1.25, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2087 = mix(float3(24.0, 63.0, 132.0), float3(42.0, 136.0, 195.0), float3(fast::clamp((_2021 - 0.800000011920928955078125) * 1.25, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 2.599999904632568359375)
+                if (_2021 < 2.599999904632568359375)
                 {
-                    _2085 = mix(float3(42.0, 136.0, 195.0), float3(73.0, 205.0, 228.0), float3(fast::clamp((_2019 - 1.60000002384185791015625) * 1.00000011920928955078125, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2087 = mix(float3(42.0, 136.0, 195.0), float3(73.0, 205.0, 228.0), float3(fast::clamp((_2021 - 1.60000002384185791015625) * 1.00000011920928955078125, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 4.099999904632568359375)
+                if (_2021 < 4.099999904632568359375)
                 {
-                    _2085 = mix(float3(73.0, 205.0, 228.0), float3(139.0, 228.0, 238.0), float3(fast::clamp((_2019 - 2.599999904632568359375) * 0.666666686534881591796875, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2087 = mix(float3(73.0, 205.0, 228.0), float3(139.0, 228.0, 238.0), float3(fast::clamp((_2021 - 2.599999904632568359375) * 0.666666686534881591796875, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 6.19999980926513671875)
+                if (_2021 < 6.19999980926513671875)
                 {
-                    _2085 = mix(float3(139.0, 228.0, 238.0), float3(195.0, 250.0, 248.0), float3(fast::clamp((_2019 - 4.099999904632568359375) * 0.476190507411956787109375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2087 = mix(float3(139.0, 228.0, 238.0), float3(195.0, 250.0, 248.0), float3(fast::clamp((_2021 - 4.099999904632568359375) * 0.476190507411956787109375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                _2085 = mix(float3(195.0, 250.0, 248.0), float3(252.0, 255.0, 255.0), float3(fast::clamp((_2019 - 6.19999980926513671875) * 0.3846153318881988525390625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                _2087 = mix(float3(195.0, 250.0, 248.0), float3(252.0, 255.0, 255.0), float3(fast::clamp((_2021 - 6.19999980926513671875) * 0.3846153318881988525390625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                 break;
             } while(false);
-            float3 _2147;
+            float3 _2149;
             do
             {
-                if (_2019 < 0.2800000011920928955078125)
+                if (_2021 < 0.2800000011920928955078125)
                 {
-                    _2147 = mix(float3(3.0, 3.0, 18.0), float3(33.0, 19.0, 54.0), float3(fast::clamp(_2019 * 3.5714285373687744140625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2149 = mix(float3(3.0, 3.0, 18.0), float3(33.0, 19.0, 54.0), float3(fast::clamp(_2021 * 3.5714285373687744140625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 0.800000011920928955078125)
+                if (_2021 < 0.800000011920928955078125)
                 {
-                    _2147 = mix(float3(33.0, 19.0, 54.0), float3(92.0, 47.0, 102.0), float3(fast::clamp((_2019 - 0.2800000011920928955078125) * 1.92307698726654052734375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2149 = mix(float3(33.0, 19.0, 54.0), float3(92.0, 47.0, 102.0), float3(fast::clamp((_2021 - 0.2800000011920928955078125) * 1.92307698726654052734375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 1.60000002384185791015625)
+                if (_2021 < 1.60000002384185791015625)
                 {
-                    _2147 = mix(float3(92.0, 47.0, 102.0), float3(176.0, 82.0, 118.0), float3(fast::clamp((_2019 - 0.800000011920928955078125) * 1.25, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2149 = mix(float3(92.0, 47.0, 102.0), float3(176.0, 82.0, 118.0), float3(fast::clamp((_2021 - 0.800000011920928955078125) * 1.25, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 2.599999904632568359375)
+                if (_2021 < 2.599999904632568359375)
                 {
-                    _2147 = mix(float3(176.0, 82.0, 118.0), float3(249.0, 130.0, 94.0), float3(fast::clamp((_2019 - 1.60000002384185791015625) * 1.00000011920928955078125, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2149 = mix(float3(176.0, 82.0, 118.0), float3(249.0, 130.0, 94.0), float3(fast::clamp((_2021 - 1.60000002384185791015625) * 1.00000011920928955078125, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 4.099999904632568359375)
+                if (_2021 < 4.099999904632568359375)
                 {
-                    _2147 = mix(float3(249.0, 130.0, 94.0), float3(255.0, 177.0, 107.0), float3(fast::clamp((_2019 - 2.599999904632568359375) * 0.666666686534881591796875, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2149 = mix(float3(249.0, 130.0, 94.0), float3(255.0, 177.0, 107.0), float3(fast::clamp((_2021 - 2.599999904632568359375) * 0.666666686534881591796875, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2019 < 6.19999980926513671875)
+                if (_2021 < 6.19999980926513671875)
                 {
-                    _2147 = mix(float3(255.0, 177.0, 107.0), float3(255.0, 217.0, 153.0), float3(fast::clamp((_2019 - 4.099999904632568359375) * 0.476190507411956787109375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2149 = mix(float3(255.0, 177.0, 107.0), float3(255.0, 217.0, 153.0), float3(fast::clamp((_2021 - 4.099999904632568359375) * 0.476190507411956787109375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                _2147 = mix(float3(255.0, 217.0, 153.0), float3(255.0, 246.0, 223.0), float3(fast::clamp((_2019 - 6.19999980926513671875) * 0.3846153318881988525390625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                _2149 = mix(float3(255.0, 217.0, 153.0), float3(255.0, 246.0, 223.0), float3(fast::clamp((_2021 - 6.19999980926513671875) * 0.3846153318881988525390625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                 break;
             } while(false);
-            _2221 = mix(_2085, _2147, float3((Uniforms.style.x == 3.0) ? _1985 : ((Uniforms.style.x == 2.0) ? _1988 : fast::clamp((0.0599999986588954925537109375 + (0.560000002384185791015625 * _1988)) + ((0.25 + (0.569999992847442626953125 * _1988)) * (_1985 - 0.5)), 0.0, 1.0))));
+            _2223 = mix(_2087, _2149, float3((Uniforms.style.x == 3.0) ? _1987 : ((Uniforms.style.x == 2.0) ? _1990 : fast::clamp((0.0599999986588954925537109375 + (0.560000002384185791015625 * _1990)) + ((0.25 + (0.569999992847442626953125 * _1990)) * (_1987 - 0.5)), 0.0, 1.0))));
         }
-        float3 _2228 = _2221 + ((float3(0.0670000016689300537109375, 0.0610000006854534149169921875, 0.0810000002384185791015625) * ((((precise::max(0.0, _1961 - _1945) - 0.25) * smoothstep(0.64999997615814208984375, 2.7000000476837158203125, _1961)) * 2.0) * Uniforms.style.y)) + (((float3(0.0130000002682209014892578125, 0.01600000075995922088623046875, 0.0320000015199184417724609375) * precise::min(2.0, _1969)) * 2.0) * Uniforms.style.z));
-        float3 _2308;
+        float3 _2230 = _2223 + ((float3(0.0670000016689300537109375, 0.0610000006854534149169921875, 0.0810000002384185791015625) * ((((precise::max(0.0, _1963 - _1947) - 0.25) * smoothstep(0.64999997615814208984375, 2.7000000476837158203125, _1963)) * 2.0) * Uniforms.style.y)) + (((float3(0.0130000002682209014892578125, 0.01600000075995922088623046875, 0.0320000015199184417724609375) * precise::min(2.0, _1971)) * 2.0) * Uniforms.style.z));
+        float3 _2310;
         if (Uniforms.sampling.w > 0.0)
         {
-            float _2239 = log2(1.0 + (_1496.w * Uniforms.normal.w));
-            float3 _2301;
+            float _2241 = log2(1.0 + (_1498.w * Uniforms.normal.w));
+            float3 _2303;
             do
             {
-                if (_2239 < 0.2800000011920928955078125)
+                if (_2241 < 0.2800000011920928955078125)
                 {
-                    _2301 = mix(float3(3.0, 3.0, 18.0), float3(33.0, 19.0, 54.0), float3(fast::clamp(_2239 * 3.5714285373687744140625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2303 = mix(float3(3.0, 3.0, 18.0), float3(33.0, 19.0, 54.0), float3(fast::clamp(_2241 * 3.5714285373687744140625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2239 < 0.800000011920928955078125)
+                if (_2241 < 0.800000011920928955078125)
                 {
-                    _2301 = mix(float3(33.0, 19.0, 54.0), float3(92.0, 47.0, 102.0), float3(fast::clamp((_2239 - 0.2800000011920928955078125) * 1.92307698726654052734375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2303 = mix(float3(33.0, 19.0, 54.0), float3(92.0, 47.0, 102.0), float3(fast::clamp((_2241 - 0.2800000011920928955078125) * 1.92307698726654052734375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2239 < 1.60000002384185791015625)
+                if (_2241 < 1.60000002384185791015625)
                 {
-                    _2301 = mix(float3(92.0, 47.0, 102.0), float3(176.0, 82.0, 118.0), float3(fast::clamp((_2239 - 0.800000011920928955078125) * 1.25, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2303 = mix(float3(92.0, 47.0, 102.0), float3(176.0, 82.0, 118.0), float3(fast::clamp((_2241 - 0.800000011920928955078125) * 1.25, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2239 < 2.599999904632568359375)
+                if (_2241 < 2.599999904632568359375)
                 {
-                    _2301 = mix(float3(176.0, 82.0, 118.0), float3(249.0, 130.0, 94.0), float3(fast::clamp((_2239 - 1.60000002384185791015625) * 1.00000011920928955078125, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2303 = mix(float3(176.0, 82.0, 118.0), float3(249.0, 130.0, 94.0), float3(fast::clamp((_2241 - 1.60000002384185791015625) * 1.00000011920928955078125, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2239 < 4.099999904632568359375)
+                if (_2241 < 4.099999904632568359375)
                 {
-                    _2301 = mix(float3(249.0, 130.0, 94.0), float3(255.0, 177.0, 107.0), float3(fast::clamp((_2239 - 2.599999904632568359375) * 0.666666686534881591796875, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2303 = mix(float3(249.0, 130.0, 94.0), float3(255.0, 177.0, 107.0), float3(fast::clamp((_2241 - 2.599999904632568359375) * 0.666666686534881591796875, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                if (_2239 < 6.19999980926513671875)
+                if (_2241 < 6.19999980926513671875)
                 {
-                    _2301 = mix(float3(255.0, 177.0, 107.0), float3(255.0, 217.0, 153.0), float3(fast::clamp((_2239 - 4.099999904632568359375) * 0.476190507411956787109375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                    _2303 = mix(float3(255.0, 177.0, 107.0), float3(255.0, 217.0, 153.0), float3(fast::clamp((_2241 - 4.099999904632568359375) * 0.476190507411956787109375, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                     break;
                 }
-                _2301 = mix(float3(255.0, 217.0, 153.0), float3(255.0, 246.0, 223.0), float3(fast::clamp((_2239 - 6.19999980926513671875) * 0.3846153318881988525390625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
+                _2303 = mix(float3(255.0, 217.0, 153.0), float3(255.0, 246.0, 223.0), float3(fast::clamp((_2241 - 6.19999980926513671875) * 0.3846153318881988525390625, 0.0, 1.0))) * float3(0.0039215688593685626983642578125);
                 break;
             } while(false);
-            _2308 = _2228 + (precise::max(float3(0.0), _2301 - float3(0.011764706112444400787353515625, 0.011764706112444400787353515625, 0.070588238537311553955078125)) * (float3(1.0) - fast::clamp(_2228, float3(0.0), float3(1.0))));
+            _2310 = _2230 + (precise::max(float3(0.0), _2303 - float3(0.011764706112444400787353515625, 0.011764706112444400787353515625, 0.070588238537311553955078125)) * (float3(1.0) - fast::clamp(_2230, float3(0.0), float3(1.0))));
         }
         else
         {
-            _2308 = _2228;
+            _2310 = _2230;
         }
-        float3 _2309 = fast::clamp(_2308, float3(0.0), float3(1.0));
-        float3 _2346;
+        float3 _2311 = fast::clamp(_2310, float3(0.0), float3(1.0));
+        float3 _2348;
         if (Uniforms.style.w != 0.0)
         {
-            uint _2317 = _1384 + (Uniforms.width * _1383.y);
-            uint3 _2320 = uint3(rint(_2309 * 255.0));
-            float3 _2337;
+            uint _2319 = _1386 + (Uniforms.width * _1385.y);
+            uint3 _2322 = uint3(rint(_2311 * 255.0));
+            float3 _2339;
             if (Uniforms.style.w > 0.0)
             {
-                _2337 = mix(_2309, float3(float(history._m0[_2317] & 255u), float((history._m0[_2317] >> 8u) & 255u), float(history._m0[_2317] >> 16u)) * float3(0.0039215688593685626983642578125), float3(Uniforms.style.w));
+                _2339 = mix(_2311, float3(float(history._m0[_2319] & 255u), float((history._m0[_2319] >> 8u) & 255u), float(history._m0[_2319] >> 16u)) * float3(0.0039215688593685626983642578125), float3(Uniforms.style.w));
             }
             else
             {
-                _2337 = _2309;
+                _2339 = _2311;
             }
-            history._m0[_2317] = (_2320.x | (_2320.y << 8u)) | (_2320.z << 16u);
-            _2346 = _2337;
+            history._m0[_2319] = (_2322.x | (_2322.y << 8u)) | (_2322.z << 16u);
+            _2348 = _2339;
         }
         else
         {
-            _2346 = _2309;
+            _2348 = _2311;
         }
-        screen.write(float4(_2346, 1.0), uint2(_1383));
+        screen.write(float4(_2348, 1.0), uint2(_1385));
         break;
     } while(false);
 }
