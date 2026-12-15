@@ -12,6 +12,7 @@
 #endif
 #ifndef shade
 RWStructuredBuffer<float4> particles : register(u1, space1);
+RWStructuredBuffer<float4> velocities : register(u2, space1);
 RWStructuredBuffer<uint> field : register(u0, space1);
 #endif
 cbuffer Uniforms : register(b0, space2) {
@@ -42,6 +43,7 @@ cbuffer Uniforms : register(b0, space2) {
 };
 // Even if all particles land in one cell, mass stays below 2^32.
 uint massUnits() {
+    if (count > 64000000) return 32;
     if (count > 32000000) return 64;
     if (count > 16000000) return 128;
     if (count > 8000000) return 256;
@@ -119,7 +121,7 @@ void sampleDensity(uint2 id : SV_DispatchThreadID) {
     float3 d=x-meshOffset.xyz;
     d-=decay*round(d/decay);
     if (dot(d,d)>=14*14) {
-        particles[count+i].w=0;
+        velocities[i].w=0;
         return;
     }
     x*=dt;
@@ -133,7 +135,7 @@ void sampleDensity(uint2 id : SV_DispatchThreadID) {
     }
 #ifdef LOCAL
     float side=decay*dt;
-    particles[count+i].w=mass*(side*side*side/(float(count)*massUnits()));
+    velocities[i].w=mass*(side*side*side/(float(count)*massUnits()));
 #else
     particles[i].w=mass*(float(S)/(float(count)*massUnits()));
 #endif
@@ -257,16 +259,16 @@ void advance(uint2 id:SV_DispatchThreadID){
         g+=weight(b,t)*asfloat(uint3(field[2*S+a],field[3*S+a],field[4*S+a]));
     }
 #ifdef LOCAL
-    particles[count+i]=float4(particles[count+i].xyz+mask*meshOffset.w*g,0);
+    velocities[i]=float4(velocities[i].xyz+mask*meshOffset.w*g,0);
 #else
     // Glass relaxation reverses the force before the displacement field is applied.
-    float3 v=particles[count+i].xyz*decay+meshOffset.w*2*(1-decay)*g;
+    float3 v=velocities[i].xyz*decay+meshOffset.w*2*(1-decay)*g;
     x+=dt*v;
     x-=floor(x/M)*M;
     // A sub-ulp negative crossing can round to exactly M on wrap.
     x-=step(M,x)*M;
     particles[i]=float4(x,particles[i].w);
-    particles[count+i]=float4(v,0);
+    velocities[i]=float4(v,0);
 #endif
 }
 
@@ -286,7 +288,7 @@ void project(uint2 id : SV_DispatchThreadID) {
         if (right.w > 0 && shell.x == 0) {
             // Only the close layer uses the fine mesh. Retain faint streams
             // while giving compact concentrations more of the light budget.
-            float fine = particles[count+i].w;
+            float fine = velocities[i].w;
             float compact = .025 + .91*sqrt(fine/(fine+4100));
             glow = lerp(glow, .12*glow + compact/histogramDivisor(), right.w);
         }
@@ -295,7 +297,7 @@ void project(uint2 id : SV_DispatchThreadID) {
     // At step k the stored staggered velocity is the one used for the last
     // drift. Undo a fraction of that drift before enumerating periodic images.
     float3 xk = particles[i].xyz;
-    if (dt != 0) xk -= dt * particles[count+i].xyz;
+    if (dt != 0) xk -= dt * velocities[i].xyz;
     float3 pos = xk / M - center.xyz;
 #else
     float3 pos = particles[i].xyz / M - center.xyz;
@@ -350,7 +352,7 @@ void project(uint2 id : SV_DispatchThreadID) {
                 InterlockedAdd(field[at], amount);
                 if (style.x > 0 && axis == 0) {
                     // Store bounded light-weighted velocity and log density.
-                    float speed = dot(particles[count+i].xyz, forward.xyz);
+                    float speed = dot(velocities[i].xyz, forward.xyz);
                     float shift = speed/(abs(speed)+6.0);
                     if (spin.w > 0) {
                         float3 d = particles[i].xyz - spin.xyz;

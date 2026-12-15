@@ -26,22 +26,22 @@ kernel void main0(device type_RWStructuredBuffer_uint& field [[buffer(0)]], uint
 {
     do
     {
-        uint _48 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
-        if (_48 >= 2097152u)
+        uint _49 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        if (_49 >= 2097152u)
         {
             break;
         }
-        uint3 _56 = uint3(_48 % 128u, (_48 / 128u) % 128u, _48 / 16384u);
-        uint3 _58 = (_56 - uint3(1u, 0u, 0u)) & uint3(127u);
-        uint3 _71 = (_56 + uint3(1u, 0u, 0u)) & uint3(127u);
-        uint3 _85 = (_56 - uint3(0u, 1u, 0u)) & uint3(127u);
-        uint3 _98 = (_56 + uint3(0u, 1u, 0u)) & uint3(127u);
-        uint3 _112 = (_56 - uint3(0u, 0u, 1u)) & uint3(127u);
-        uint3 _125 = (_56 + uint3(0u, 0u, 1u)) & uint3(127u);
-        float3 _139 = float3(as_type<float>(field._m0[2u * (_58.x + (128u * (_58.y + (128u * _58.z))))]) - as_type<float>(field._m0[2u * (_71.x + (128u * (_71.y + (128u * _71.z))))]), as_type<float>(field._m0[2u * (_85.x + (128u * (_85.y + (128u * _85.z))))]) - as_type<float>(field._m0[2u * (_98.x + (128u * (_98.y + (128u * _98.z))))]), as_type<float>(field._m0[2u * (_112.x + (128u * (_112.y + (128u * _112.z))))]) - as_type<float>(field._m0[2u * (_125.x + (128u * (_125.y + (128u * _125.z))))])) * 0.75;
-        field._m0[4194304u + _48] = as_type<uint>(_139.x);
-        field._m0[6291456u + _48] = as_type<uint>(_139.y);
-        field._m0[8388608u + _48] = as_type<uint>(_139.z);
+        uint3 _57 = uint3(_49 % 128u, (_49 / 128u) % 128u, _49 / 16384u);
+        uint3 _59 = (_57 - uint3(1u, 0u, 0u)) & uint3(127u);
+        uint3 _72 = (_57 + uint3(1u, 0u, 0u)) & uint3(127u);
+        uint3 _86 = (_57 - uint3(0u, 1u, 0u)) & uint3(127u);
+        uint3 _99 = (_57 + uint3(0u, 1u, 0u)) & uint3(127u);
+        uint3 _113 = (_57 - uint3(0u, 0u, 1u)) & uint3(127u);
+        uint3 _126 = (_57 + uint3(0u, 0u, 1u)) & uint3(127u);
+        float3 _140 = float3(as_type<float>(field._m0[2u * (_59.x + (128u * (_59.y + (128u * _59.z))))]) - as_type<float>(field._m0[2u * (_72.x + (128u * (_72.y + (128u * _72.z))))]), as_type<float>(field._m0[2u * (_86.x + (128u * (_86.y + (128u * _86.z))))]) - as_type<float>(field._m0[2u * (_99.x + (128u * (_99.y + (128u * _99.z))))]), as_type<float>(field._m0[2u * (_113.x + (128u * (_113.y + (128u * _113.z))))]) - as_type<float>(field._m0[2u * (_126.x + (128u * (_126.y + (128u * _126.z))))])) * 0.75;
+        field._m0[4194304u + _49] = as_type<uint>(_140.x);
+        field._m0[6291456u + _49] = as_type<uint>(_140.y);
+        field._m0[8388608u + _49] = as_type<uint>(_140.z);
         break;
     } while(false);
 }

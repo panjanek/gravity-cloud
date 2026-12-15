@@ -9,7 +9,8 @@ unsafe sealed partial class WebMesh
 {
     readonly SDL_GPUComputePipeline*[] coarsePatch = new SDL_GPUComputePipeline*[Enum.GetValues<Kernel>().Length];
     readonly SDL_GPUComputePipeline*[] finePatch = new SDL_GPUComputePipeline*[Enum.GetValues<Kernel>().Length];
-    SDL_GPUBuffer* disk;
+    SDL_GPUBuffer* diskPositions;
+    SDL_GPUBuffer* diskVelocities;
     Vector4[] samples = [];
     bool tracking, rotationActive, fineDensityReady;
     int substeps = 1, fraction;
@@ -62,7 +63,12 @@ unsafe sealed partial class WebMesh
             SetMesh(32, coarsePatch);
             SetMesh(128, finePatch);
         }
-        if (!Galaxy.RotateHalo) disk = Buffer((uint)Galaxy.Tracers * 32);
+        if (!Galaxy.RotateHalo)
+        {
+            uint bytes = checked((uint)Galaxy.Tracers * 16);
+            diskPositions = Buffer(bytes);
+            diskVelocities = Buffer(bytes);
+        }
         samples = new Vector4[SampleCount];
     }
 
@@ -79,7 +85,8 @@ unsafe sealed partial class WebMesh
 
     void DisposeGalaxy()
     {
-        if (disk != null) SDL_ReleaseGPUBuffer(gpu, disk);
+        if (diskPositions != null) SDL_ReleaseGPUBuffer(gpu, diskPositions);
+        if (diskVelocities != null) SDL_ReleaseGPUBuffer(gpu, diskVelocities);
         foreach (var group in new[] { coarsePatch, finePatch })
             foreach (var pipe in group)
                 if (pipe != null) SDL_ReleaseGPUComputePipeline(gpu, pipe);
@@ -167,7 +174,7 @@ unsafe sealed partial class WebMesh
             Count = next, Axis = 5, Dt = M, Center = new(center - diskOrigin, 0),
             Right = new(ActiveTracers, 0, 0, 0)
         };
-        Dispatch(cmd, Kernel.Rotation, (next - ActiveTracers + 127) / 128, p, bodies: disk);
+        Dispatch(cmd, Kernel.Rotation, (next - ActiveTracers + 127) / 128, p, tracers: true);
         ActiveTracers = next;
     }
 
@@ -185,13 +192,7 @@ unsafe sealed partial class WebMesh
             Check(mapped != 0);
             seed.CopyTo(new Span<Vector4>((void*)mapped, seed.Length));
             SDL_UnmapGPUTransferBuffer(gpu, upload);
-            var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
-            var copy = Need(SDL_BeginGPUCopyPass(cmd));
-            SDL_GPUTransferBufferLocation src = new() { transfer_buffer = upload };
-            SDL_GPUBufferRegion dst = new() { buffer = disk, size = bytes };
-            SDL_UploadToGPUBuffer(copy, &src, &dst, false);
-            SDL_EndGPUCopyPass(copy);
-            SubmitAndWait(cmd);
+            UploadPair(upload, Galaxy.Tracers, 0, Galaxy.Tracers, diskPositions, diskVelocities);
         }
         finally { SDL_ReleaseGPUTransferBuffer(gpu, upload); }
     }
@@ -374,7 +375,7 @@ unsafe sealed partial class WebMesh
             p.Extent = new(.23f, .23f, .23f, -1);
         }
         p.Shell = default;
-        Dispatch(cmd, Kernel.Project, (visible+127)/128, p, bodies: disk);
+        Dispatch(cmd, Kernel.Project, (visible+127)/128, p, tracers: true);
         float scale = pixels / (128*40);
         web.Normal.W = light * scale * scale * (98304f/Galaxy.Tracers) / 1024;
     }

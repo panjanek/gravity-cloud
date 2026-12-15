@@ -10,6 +10,7 @@ public class WebTests
     [TestCase(16_000_000)]
     [TestCase(32_000_000)]
     [TestCase(64_000_000)]
+    [TestCase(128_000_000)]
     public void LargeCountsRequireGlass(int n)
     {
         var args = new[] { "--mode", "galaxy", "--n", n.ToString() };
@@ -296,6 +297,11 @@ public class WebTests
                 seed[i + n] = d * stagger;
             }
             web.Initialize(seed);
+            // Both arrays must survive upload and rewind, including their last elements.
+            web.ReadPositions(positions);
+            Assert.That(positions.AsSpan().SequenceEqual(seed.AsSpan(0, n)), Is.True);
+            web.ReadVelocities(positions);
+            Assert.That(positions.AsSpan().SequenceEqual(seed.AsSpan(n)), Is.True);
             web.AdvanceTo(48);
             web.ReadPositions(positions);
             double expected = Math.Exp(48 * web.Settings.StepSize);

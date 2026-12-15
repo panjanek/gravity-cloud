@@ -533,13 +533,15 @@ partial class ConfigWindow
         }
         // The popup is modal to the config window. Clicks outside dismiss it.
         targets.Clear();
-        var box = SKRect.Create(181, 347, 191, 12 + 35 * counts.Length);
+        bool glass = s.Web?.Glass == true;
+        var box = SKRect.Create(181, 347, 191, 12 + 35 * counts.Length + (glass ? 30 : 0));
         Fill(new SKColor(0, 0, 0, 100));
-        c.DrawRoundRect(SKRect.Create(177, 351, 199, 16 + 35 * counts.Length), 10, 10, paint);
+        c.DrawRoundRect(SKRect.Create(177, 351, 199, box.Height + 4), 10, 10, paint);
         Fill(Tile);
         c.DrawRoundRect(box, 9, 9, paint);
         Stroke(Line);
         c.DrawRoundRect(box, 9, 9, paint);
+        if (glass) Text("128M needs ~4 GiB on GPU", 196, box.Bottom - 13, 12, Muted);
         for (int i = 0; i < counts.Length; ++i)
         {
             float y = 353 + i*35;

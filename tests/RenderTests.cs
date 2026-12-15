@@ -23,6 +23,21 @@ public sealed class RenderTests
 
     [TestCase("web")]
     [TestCase("galaxy")]
+    public void LargestGlassJobRoundTripsWithBoundedUpload(string mode)
+    {
+        var job = Job("--mode", mode, "--n", "128000000", "--dry-run");
+        File.WriteAllText(JobPath, job.Config.Serialize());
+        var web = Job("--config", JobPath).Options.Web!;
+        Assert.That(web.Count, Is.EqualTo(128_000_000));
+        Assert.That(web.Glass, Is.True);
+        Assert.That(web.UploadCount, Is.EqualTo(500_000));
+        Assert.That(web.Galaxy != null, Is.EqualTo(mode == "galaxy"));
+        Assert.Throws<ArgumentException>(() => Job("--config", JobPath, "--layout", "lattice"));
+        Assert.Throws<ArgumentException>(() => Job("--config", JobPath, "--n", "128000001"));
+    }
+
+    [TestCase("web")]
+    [TestCase("galaxy")]
     public void WebAppearanceRoundTripsAndSupportsCommandLineOverrides(string mode)
     {
         Assert.That(Job("--mode",mode).Options.Appearance, Is.EqualTo(WebAppearance.Movie));

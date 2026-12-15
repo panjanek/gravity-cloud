@@ -1,8 +1,9 @@
 // Reuse the FFT buffer between solves. The first 1025 words hold radial
 // counts, then bulk velocity and net kick. Each group writes one partial
-// above word 2048. Even at 64M this fits in the 128^3 mesh scratch space.
+// above word 2048. At 128M this uses 4,002,048 of the 5*128^3 words.
 RWStructuredBuffer<uint> field : register(u0, space1);
 RWStructuredBuffer<float4> particles : register(u1, space1);
+RWStructuredBuffer<float4> velocities : register(u2, space1);
 cbuffer Uniforms : register(b0, space2) {
     uint count, phase;
     float box, strength;
@@ -67,7 +68,7 @@ void main(uint2 id:SV_DispatchThreadID, uint lane:SV_GroupIndex) {
         float r=length(d);
         if (phase==0) {
             if (r<=center.w) InterlockedAdd(field[uint(1024*r/center.w)],1);
-            if (r<=0.75*(box/128)) sum=float4(particles[count+i].xyz,1);
+            if (r<=0.75*(box/128)) sum=float4(velocities[i].xyz,1);
         } else if (r<center.w) {
             // Compose incremental blends to give the original total strength
             // for a stationary target, including the radial taper.
@@ -78,12 +79,12 @@ void main(uint2 id:SV_DispatchThreadID, uint lane:SV_GroupIndex) {
                 float omega=sqrt(law.x*field[uint(1024*r/center.w)]/(v2*sqrt(v2)));
                 float3 target=load4(1028).xyz+pole.w*omega*cross(pole.xyz,d)
                     -0.28*omega*dot(pole.xyz,d)*pole.xyz;
-                float3 delta=w*(target-particles[count+i].xyz);
-                particles[count+i].xyz+=delta;
+                float3 delta=w*(target-velocities[i].xyz);
+                velocities[i].xyz+=delta;
                 sum=float4(delta,w);
             } else {
                 // Remove the translational impulse before the next drift.
-                particles[count+i].xyz-=w*load4(1032).xyz;
+                velocities[i].xyz-=w*load4(1032).xyz;
             }
         }
     }

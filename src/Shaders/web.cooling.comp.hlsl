@@ -2,6 +2,7 @@
 // cells, each holding three signed fixed-point sums and a population count.
 RWStructuredBuffer<uint> field : register(u0, space1);
 RWStructuredBuffer<float4> particles : register(u1, space1);
+RWStructuredBuffer<float4> velocities : register(u2, space1);
 cbuffer Uniforms : register(b0, space2) {
     uint count, applyLoss;
     float box, strength;
@@ -35,7 +36,7 @@ void main(uint2 id:SV_DispatchThreadID) {
     // persistent boundaries. The selected sphere fits within this grid.
     uint3 c = uint3(floor(d*2 + 32 + offset.xyz));
     uint b = 8*(c.x + 64*(c.y + 64*c.z));
-    float3 v = particles[count+i].xyz;
+    float3 v = velocities[i].xyz;
     if (applyLoss == 0) {
         int3 u = int3(round(v*32));
         addVelocity(b, u.x);
@@ -48,6 +49,6 @@ void main(uint2 id:SV_DispatchThreadID) {
         float3 mean = float3(sumVelocity(b),sumVelocity(b+1),sumVelocity(b+2))/(32*n);
         float weight = strength;
         if (offset.w > 0) weight *= 1-smoothstep(1024.0,8192.0,n*offset.w);
-        particles[count+i].xyz = lerp(v,mean,weight);
+        velocities[i].xyz = lerp(v,mean,weight);
     }
 }

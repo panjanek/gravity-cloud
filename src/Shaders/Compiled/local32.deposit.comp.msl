@@ -29,219 +29,259 @@ kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RW
 {
     do
     {
-        uint _66 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
-        if (_66 >= Uniforms.count)
+        uint _68 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        if (_68 >= Uniforms.count)
         {
             break;
         }
-        float4 _73 = particles._m0[_66];
-        float3 _78 = _73.xyz - Uniforms.meshOffset.xyz;
-        float _88 = 1.0 - smoothstep(9.0, 13.80000019073486328125, length(_78 - (rint(_78 / float3(Uniforms.decay)) * Uniforms.decay)));
-        if (_88 == 0.0)
+        float4 _75 = particles._m0[_68];
+        float3 _80 = _75.xyz - Uniforms.meshOffset.xyz;
+        float _90 = 1.0 - smoothstep(9.0, 13.80000019073486328125, length(_80 - (rint(_80 / float3(Uniforms.decay)) * Uniforms.decay)));
+        if (_90 == 0.0)
         {
             break;
         }
-        bool _102;
-        float4 _92 = particles._m0[_66];
-        float3 _96 = _92.xyz * Uniforms.dt;
-        uint3 _98 = uint3(floor(_96));
-        float3 _99 = fract(_96);
-        uint _114;
+        bool _104;
+        float4 _94 = particles._m0[_68];
+        float3 _98 = _94.xyz * Uniforms.dt;
+        uint3 _100 = uint3(floor(_98));
+        float3 _101 = fract(_98);
+        uint _119;
         do
         {
-            _102 = Uniforms.count > 32000000u;
-            if (_102)
+            _104 = Uniforms.count > 64000000u;
+            if (_104)
             {
-                _114 = 64u;
+                _119 = 32u;
+                break;
+            }
+            if (Uniforms.count > 32000000u)
+            {
+                _119 = 64u;
                 break;
             }
             if (Uniforms.count > 16000000u)
             {
-                _114 = 128u;
+                _119 = 128u;
                 break;
             }
             if (Uniforms.count > 8000000u)
             {
-                _114 = 256u;
+                _119 = 256u;
                 break;
             }
-            _114 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            _119 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
             break;
         } while(false);
-        float3 _116 = float3(1.0) - _99;
-        float _117 = _116.x;
-        float _118 = _116.y;
-        float _119 = _117 * _118;
-        float _120 = _116.z;
-        uint3 _126 = _98 & uint3(31u);
-        uint _136 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_126.x + (32u * (_126.y + (32u * _126.z))))], uint(rint((float(_114) * (_119 * _120)) * _88)), memory_order_relaxed);
-        uint _150;
+        float3 _121 = float3(1.0) - _101;
+        float _122 = _121.x;
+        float _123 = _121.y;
+        float _124 = _122 * _123;
+        float _125 = _121.z;
+        uint3 _131 = _100 & uint3(31u);
+        uint _141 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_131.x + (32u * (_131.y + (32u * _131.z))))], uint(rint((float(_119) * (_124 * _125)) * _90)), memory_order_relaxed);
+        uint _158;
         do
         {
-            if (_102)
+            if (_104)
             {
-                _150 = 64u;
+                _158 = 32u;
+                break;
+            }
+            if (Uniforms.count > 32000000u)
+            {
+                _158 = 64u;
                 break;
             }
             if (Uniforms.count > 16000000u)
             {
-                _150 = 128u;
+                _158 = 128u;
                 break;
             }
             if (Uniforms.count > 8000000u)
             {
-                _150 = 256u;
+                _158 = 256u;
                 break;
             }
-            _150 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            _158 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
             break;
         } while(false);
-        float _152 = _99.x;
-        float _153 = _152 * _118;
-        uint3 _160 = (_98 + uint3(1u, 0u, 0u)) & uint3(31u);
-        uint _170 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_160.x + (32u * (_160.y + (32u * _160.z))))], uint(rint((float(_150) * (_153 * _120)) * _88)), memory_order_relaxed);
-        uint _184;
+        float _160 = _101.x;
+        float _161 = _160 * _123;
+        uint3 _168 = (_100 + uint3(1u, 0u, 0u)) & uint3(31u);
+        uint _178 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_168.x + (32u * (_168.y + (32u * _168.z))))], uint(rint((float(_158) * (_161 * _125)) * _90)), memory_order_relaxed);
+        uint _195;
         do
         {
-            if (_102)
+            if (_104)
             {
-                _184 = 64u;
+                _195 = 32u;
+                break;
+            }
+            if (Uniforms.count > 32000000u)
+            {
+                _195 = 64u;
                 break;
             }
             if (Uniforms.count > 16000000u)
             {
-                _184 = 128u;
+                _195 = 128u;
                 break;
             }
             if (Uniforms.count > 8000000u)
             {
-                _184 = 256u;
+                _195 = 256u;
                 break;
             }
-            _184 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            _195 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
             break;
         } while(false);
-        float _186 = _99.y;
-        float _187 = _117 * _186;
-        uint3 _194 = (_98 + uint3(0u, 1u, 0u)) & uint3(31u);
-        uint _204 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_194.x + (32u * (_194.y + (32u * _194.z))))], uint(rint((float(_184) * (_187 * _120)) * _88)), memory_order_relaxed);
-        uint _218;
+        float _197 = _101.y;
+        float _198 = _122 * _197;
+        uint3 _205 = (_100 + uint3(0u, 1u, 0u)) & uint3(31u);
+        uint _215 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_205.x + (32u * (_205.y + (32u * _205.z))))], uint(rint((float(_195) * (_198 * _125)) * _90)), memory_order_relaxed);
+        uint _232;
         do
         {
-            if (_102)
+            if (_104)
             {
-                _218 = 64u;
+                _232 = 32u;
+                break;
+            }
+            if (Uniforms.count > 32000000u)
+            {
+                _232 = 64u;
                 break;
             }
             if (Uniforms.count > 16000000u)
             {
-                _218 = 128u;
+                _232 = 128u;
                 break;
             }
             if (Uniforms.count > 8000000u)
             {
-                _218 = 256u;
+                _232 = 256u;
                 break;
             }
-            _218 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            _232 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
             break;
         } while(false);
-        float _220 = _152 * _186;
-        uint3 _227 = (_98 + uint3(1u, 1u, 0u)) & uint3(31u);
-        uint _237 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_227.x + (32u * (_227.y + (32u * _227.z))))], uint(rint((float(_218) * (_220 * _120)) * _88)), memory_order_relaxed);
-        uint _251;
+        float _234 = _160 * _197;
+        uint3 _241 = (_100 + uint3(1u, 1u, 0u)) & uint3(31u);
+        uint _251 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_241.x + (32u * (_241.y + (32u * _241.z))))], uint(rint((float(_232) * (_234 * _125)) * _90)), memory_order_relaxed);
+        uint _268;
         do
         {
-            if (_102)
+            if (_104)
             {
-                _251 = 64u;
+                _268 = 32u;
+                break;
+            }
+            if (Uniforms.count > 32000000u)
+            {
+                _268 = 64u;
                 break;
             }
             if (Uniforms.count > 16000000u)
             {
-                _251 = 128u;
+                _268 = 128u;
                 break;
             }
             if (Uniforms.count > 8000000u)
             {
-                _251 = 256u;
+                _268 = 256u;
                 break;
             }
-            _251 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            _268 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
             break;
         } while(false);
-        float _253 = _99.z;
-        uint3 _260 = (_98 + uint3(0u, 0u, 1u)) & uint3(31u);
-        uint _270 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_260.x + (32u * (_260.y + (32u * _260.z))))], uint(rint((float(_251) * (_119 * _253)) * _88)), memory_order_relaxed);
-        uint _284;
+        float _270 = _101.z;
+        uint3 _277 = (_100 + uint3(0u, 0u, 1u)) & uint3(31u);
+        uint _287 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_277.x + (32u * (_277.y + (32u * _277.z))))], uint(rint((float(_268) * (_124 * _270)) * _90)), memory_order_relaxed);
+        uint _304;
         do
         {
-            if (_102)
+            if (_104)
             {
-                _284 = 64u;
+                _304 = 32u;
+                break;
+            }
+            if (Uniforms.count > 32000000u)
+            {
+                _304 = 64u;
                 break;
             }
             if (Uniforms.count > 16000000u)
             {
-                _284 = 128u;
+                _304 = 128u;
                 break;
             }
             if (Uniforms.count > 8000000u)
             {
-                _284 = 256u;
+                _304 = 256u;
                 break;
             }
-            _284 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            _304 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
             break;
         } while(false);
-        uint3 _292 = (_98 + uint3(1u, 0u, 1u)) & uint3(31u);
-        uint _302 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_292.x + (32u * (_292.y + (32u * _292.z))))], uint(rint((float(_284) * (_153 * _253)) * _88)), memory_order_relaxed);
-        uint _316;
+        uint3 _312 = (_100 + uint3(1u, 0u, 1u)) & uint3(31u);
+        uint _322 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_312.x + (32u * (_312.y + (32u * _312.z))))], uint(rint((float(_304) * (_161 * _270)) * _90)), memory_order_relaxed);
+        uint _339;
         do
         {
-            if (_102)
+            if (_104)
             {
-                _316 = 64u;
+                _339 = 32u;
+                break;
+            }
+            if (Uniforms.count > 32000000u)
+            {
+                _339 = 64u;
                 break;
             }
             if (Uniforms.count > 16000000u)
             {
-                _316 = 128u;
+                _339 = 128u;
                 break;
             }
             if (Uniforms.count > 8000000u)
             {
-                _316 = 256u;
+                _339 = 256u;
                 break;
             }
-            _316 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            _339 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
             break;
         } while(false);
-        uint3 _324 = (_98 + uint3(0u, 1u, 1u)) & uint3(31u);
-        uint _334 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_324.x + (32u * (_324.y + (32u * _324.z))))], uint(rint((float(_316) * (_187 * _253)) * _88)), memory_order_relaxed);
-        uint _348;
+        uint3 _347 = (_100 + uint3(0u, 1u, 1u)) & uint3(31u);
+        uint _357 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_347.x + (32u * (_347.y + (32u * _347.z))))], uint(rint((float(_339) * (_198 * _270)) * _90)), memory_order_relaxed);
+        uint _374;
         do
         {
-            if (_102)
+            if (_104)
             {
-                _348 = 64u;
+                _374 = 32u;
+                break;
+            }
+            if (Uniforms.count > 32000000u)
+            {
+                _374 = 64u;
                 break;
             }
             if (Uniforms.count > 16000000u)
             {
-                _348 = 128u;
+                _374 = 128u;
                 break;
             }
             if (Uniforms.count > 8000000u)
             {
-                _348 = 256u;
+                _374 = 256u;
                 break;
             }
-            _348 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            _374 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
             break;
         } while(false);
-        uint3 _356 = (_98 + uint3(1u)) & uint3(31u);
-        uint _366 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_356.x + (32u * (_356.y + (32u * _356.z))))], uint(rint((float(_348) * (_220 * _253)) * _88)), memory_order_relaxed);
+        uint3 _382 = (_100 + uint3(1u)) & uint3(31u);
+        uint _392 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[2u * (_382.x + (32u * (_382.y + (32u * _382.z))))], uint(rint((float(_374) * (_234 * _270)) * _90)), memory_order_relaxed);
         break;
     } while(false);
 }

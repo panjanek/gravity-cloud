@@ -22,69 +22,74 @@ struct type_Uniforms
     float4 meshOffset;
 };
 
-kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWStructuredBuffer_v4float& particles [[buffer(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWStructuredBuffer_v4float& particles [[buffer(2)]], device type_RWStructuredBuffer_v4float& velocities [[buffer(3)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
 {
     do
     {
-        uint _64 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
-        if (_64 >= Uniforms.count)
+        uint _67 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        if (_67 >= Uniforms.count)
         {
             break;
         }
-        float4 _71 = particles._m0[_64];
-        float3 _76 = _71.xyz - Uniforms.meshOffset.xyz;
-        float3 _83 = _76 - (rint(_76 / float3(Uniforms.decay)) * Uniforms.decay);
-        if (dot(_83, _83) >= 196.0)
+        float4 _74 = particles._m0[_67];
+        float3 _79 = _74.xyz - Uniforms.meshOffset.xyz;
+        float3 _86 = _79 - (rint(_79 / float3(Uniforms.decay)) * Uniforms.decay);
+        if (dot(_86, _86) >= 196.0)
         {
-            ((device float*)&particles._m0[Uniforms.count + _64])[3] = 0.0;
+            ((device float*)&velocities._m0[_67])[3] = 0.0;
             break;
         }
-        float3 _92 = _71.xyz * Uniforms.dt;
-        uint3 _94 = uint3(floor(_92));
-        float3 _95 = fract(_92);
-        float3 _96 = float3(1.0) - _95;
-        float _97 = _96.x;
-        float _98 = _96.y;
-        float _99 = _97 * _98;
-        float _100 = _96.z;
-        uint3 _102 = _94 & uint3(127u);
-        float _115 = _95.x;
-        float _116 = _115 * _98;
-        uint3 _119 = (_94 + uint3(1u, 0u, 0u)) & uint3(127u);
-        float _133 = _95.y;
-        float _134 = _97 * _133;
-        uint3 _137 = (_94 + uint3(0u, 1u, 0u)) & uint3(127u);
-        float _151 = _115 * _133;
-        uint3 _154 = (_94 + uint3(1u, 1u, 0u)) & uint3(127u);
-        float _168 = _95.z;
-        uint3 _171 = (_94 + uint3(0u, 0u, 1u)) & uint3(127u);
-        uint3 _187 = (_94 + uint3(1u, 0u, 1u)) & uint3(127u);
-        float _200 = ((((((_99 * _100) * float(field._m0[2u * (_102.x + (128u * (_102.y + (128u * _102.z))))])) + ((_116 * _100) * float(field._m0[2u * (_119.x + (128u * (_119.y + (128u * _119.z))))]))) + ((_134 * _100) * float(field._m0[2u * (_137.x + (128u * (_137.y + (128u * _137.z))))]))) + ((_151 * _100) * float(field._m0[2u * (_154.x + (128u * (_154.y + (128u * _154.z))))]))) + ((_99 * _168) * float(field._m0[2u * (_171.x + (128u * (_171.y + (128u * _171.z))))]))) + ((_116 * _168) * float(field._m0[2u * (_187.x + (128u * (_187.y + (128u * _187.z))))]));
-        uint3 _203 = (_94 + uint3(0u, 1u, 1u)) & uint3(127u);
-        uint3 _219 = (_94 + uint3(1u)) & uint3(127u);
-        float _233 = Uniforms.decay * Uniforms.dt;
-        uint _251;
+        float3 _94 = _74.xyz * Uniforms.dt;
+        uint3 _96 = uint3(floor(_94));
+        float3 _97 = fract(_94);
+        float3 _98 = float3(1.0) - _97;
+        float _99 = _98.x;
+        float _100 = _98.y;
+        float _101 = _99 * _100;
+        float _102 = _98.z;
+        uint3 _104 = _96 & uint3(127u);
+        float _117 = _97.x;
+        float _118 = _117 * _100;
+        uint3 _121 = (_96 + uint3(1u, 0u, 0u)) & uint3(127u);
+        float _135 = _97.y;
+        float _136 = _99 * _135;
+        uint3 _139 = (_96 + uint3(0u, 1u, 0u)) & uint3(127u);
+        float _153 = _117 * _135;
+        uint3 _156 = (_96 + uint3(1u, 1u, 0u)) & uint3(127u);
+        float _170 = _97.z;
+        uint3 _173 = (_96 + uint3(0u, 0u, 1u)) & uint3(127u);
+        uint3 _189 = (_96 + uint3(1u, 0u, 1u)) & uint3(127u);
+        float _202 = ((((((_101 * _102) * float(field._m0[2u * (_104.x + (128u * (_104.y + (128u * _104.z))))])) + ((_118 * _102) * float(field._m0[2u * (_121.x + (128u * (_121.y + (128u * _121.z))))]))) + ((_136 * _102) * float(field._m0[2u * (_139.x + (128u * (_139.y + (128u * _139.z))))]))) + ((_153 * _102) * float(field._m0[2u * (_156.x + (128u * (_156.y + (128u * _156.z))))]))) + ((_101 * _170) * float(field._m0[2u * (_173.x + (128u * (_173.y + (128u * _173.z))))]))) + ((_118 * _170) * float(field._m0[2u * (_189.x + (128u * (_189.y + (128u * _189.z))))]));
+        uint3 _205 = (_96 + uint3(0u, 1u, 1u)) & uint3(127u);
+        uint3 _221 = (_96 + uint3(1u)) & uint3(127u);
+        float _235 = Uniforms.decay * Uniforms.dt;
+        uint _256;
         do
         {
+            if (Uniforms.count > 64000000u)
+            {
+                _256 = 32u;
+                break;
+            }
             if (Uniforms.count > 32000000u)
             {
-                _251 = 64u;
+                _256 = 64u;
                 break;
             }
             if (Uniforms.count > 16000000u)
             {
-                _251 = 128u;
+                _256 = 128u;
                 break;
             }
             if (Uniforms.count > 8000000u)
             {
-                _251 = 256u;
+                _256 = 256u;
                 break;
             }
-            _251 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            _256 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
             break;
         } while(false);
-        ((device float*)&particles._m0[Uniforms.count + _64])[3] = ((_200 + ((_134 * _168) * float(field._m0[2u * (_203.x + (128u * (_203.y + (128u * _203.z))))]))) + ((_151 * _168) * float(field._m0[2u * (_219.x + (128u * (_219.y + (128u * _219.z))))]))) * (((_233 * _233) * _233) / (float(Uniforms.count) * float(_251)));
+        ((device float*)&velocities._m0[_67])[3] = ((_202 + ((_136 * _170) * float(field._m0[2u * (_205.x + (128u * (_205.y + (128u * _205.z))))]))) + ((_153 * _170) * float(field._m0[2u * (_221.x + (128u * (_221.y + (128u * _221.z))))]))) * (((_235 * _235) * _235) / (float(Uniforms.count) * float(_256)));
         break;
     } while(false);
 }

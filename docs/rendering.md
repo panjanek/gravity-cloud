@@ -82,7 +82,7 @@ Non-classic palettes mix subpixel points, a 3×3 fine layer, a 13×13 diffuse la
 
 **Frame blend** (`temporalSmoothing`, `0–1`, default `0`) works with all five palettes. At 1, each image averages the current and previous unfiltered frames. At 0, there is no blending. The first frame always stands alone. Preview and resume render the preceding frame when needed without saving it. The HUD is drawn after blending. This filter is independent of the reserved `motionBlur` setting.
 
-Glass supports 16M, 32M and 64M particles. Lattice uses perfect cubes through 8M. The [Retribution example](../examples/retribution-32m-720p.json) uses 32M particles with the 128³ gravity mesh, 64³ initial field, local gravity refinement and a continuous orbit. To preview the same seven timestamps at 720p, then render the remaining frames, run
+Glass supports 16M, 32M, 64M and 128M particles. Lattice uses perfect cubes through 8M. The [Retribution example](../examples/retribution-32m-720p.json) uses 32M particles with the 128³ gravity mesh, 64³ initial field, local gravity refinement and a continuous orbit. To preview the same seven timestamps at 720p, then render the remaining frames, run
 
 ```sh
 dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --preview-frames 150,905,1590,1985,2662,3290,4550
@@ -94,6 +94,17 @@ To compare the web, approach and spin-up at 1080p, use separate output directori
 ```sh
 dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --size 1920x1080 --n 32000000 --preview-frames 905,1590,1985,2360,2420,2480,2579,2662,2805 --out renders/adaptive-1080/32m
 dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --size 1920x1080 --n 64000000 --preview-frames 905,1590,1985,2360,2420,2480,2579,2662,2805 --out renders/adaptive-1080/64m
+```
+
+### Render the 128M Retribution movie
+
+The [128M preset](../examples/retribution-128m-local-1080p.json) uses Glass, Adaptive and Shell at 1920 × 1080. The exposure increase starts at 2 seconds, reaches 12% at 7 seconds and 22% at 21 seconds. It holds through 48 seconds and eases back to the original curve by 1:04. Camera motion, halo spin, strong local damping and close-up lighting follow the 64M film. The exposure adjustments live in this preset's camera keys. Changing particle count by itself preserves the exposure of other jobs.
+
+The two particle arrays each require a 2,048,000,000-byte GPU buffer. Plan for about 4 GiB of GPU memory plus headroom for the driver and 1.54 GB of temporary sorted glass on the CPU. The full sequence contains 4,770 PNGs. Choose a drive with enough free space and pass the same `--out` directory to both commands to reuse previews. Even a single late frame requires replaying the simulation from the start.
+
+```sh
+dotnet run -c Release --project cli -- render --config examples/retribution-128m-local-1080p.json --preview-frames 150,450,905,1350,1590,1800
+dotnet run -c Release --project cli -- render --config examples/retribution-128m-local-1080p.json --resume
 ```
 
 ### Render the 64M Retribution movie
@@ -112,10 +123,10 @@ For the previous 64M version without cooling, run
 dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --n 64000000 --size 1920x1080 --out renders/retribution-64m-adaptive-1080p --resume
 ```
 
-Add music separately with FFmpeg using a local copy of *Retribution* by Mehul Choudhary. The following command preserves the 30 fps timing and adds short opening and closing fades. For the new cut, replace both occurrences of `64m-adaptive-1080p` with `64m-local-1080p`. Generated frames, music and movies stay outside Git.
+Add music separately with FFmpeg using a local copy of *Retribution* by Mehul Choudhary. The following command preserves the 30 fps timing and adds short opening and closing fades. This example uses the 128M preset. If you specified `--out`, use that frame directory as the first input. For the 64M cuts, substitute `64m-local-1080p` or `64m-adaptive-1080p` and update the title. Generated frames, music and movies stay outside Git.
 
 ```sh
-ffmpeg -n -framerate 30 -i renders/retribution-64m-adaptive-1080p/frame-%06d.png -i "retribution-by-mehul-choudhary.mp3" -map 0:v:0 -map 1:a:0 -t 159 -vf "format=gbrp,fade=t=in:s=0:n=20,fade=t=out:s=4734:n=35,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" -c:v libx264 -preset medium -crf 13 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -af "aresample=48000,volume=-6.5dB,afade=t=out:st=157.8:d=1.2" -c:a aac -b:a 320k -movflags +faststart -metadata title="Cosmic Web - From Glass to Galaxy | Retribution - 64M Adaptive" -metadata comment="Music by Mehul Choudhary - Retribution" renders/glass-to-galaxy-retribution-64m-adaptive-1080p.mp4
+ffmpeg -n -framerate 30 -i renders/retribution-128m-local-1080p/frame-%06d.png -i "retribution-by-mehul-choudhary.mp3" -map 0:v:0 -map 1:a:0 -t 159 -vf "format=gbrp,fade=t=in:s=0:n=20,fade=t=out:s=4734:n=35,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" -c:v libx264 -preset medium -crf 13 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709 -af "aresample=48000,volume=-6.5dB,afade=t=out:st=157.8:d=1.2" -c:a aac -b:a 320k -movflags +faststart -metadata title="Cosmic Web - From Glass to Galaxy | Retribution - 128M Adaptive with local damping" -metadata comment="Music by Mehul Choudhary - Retribution" renders/glass-to-galaxy-retribution-128m-local-1080p.mp4
 ```
 
 For the 32M, 720p sequence, substitute `renders/retribution-32m-spinup-720p/frame-%06d.png` and choose a different output filename.
@@ -220,6 +231,23 @@ foreach ($n in 32000000,64000000) {
     & $cli render --config examples/retribution-32m-720p.json --size 1920x1080 --n $n --preview-frames $frames --out "renders/bench-adaptive-$n"
 }
 ```
+
+### 128M Adaptive with local damping
+
+On the same Arc 140T with Direct3D 12, the 1080p preset advanced through step 894 and saved 747 preview frames in 33 min 45 s. GPU tests ran during setup. In a separate run initialization took 116 seconds. Shared GPU usage for the renderer peaked near 4 GiB.
+
+| Three-second excerpt | Start frame | PNGs/s |
+|---|---:|---:|
+| Formation | 150 | 2.59 |
+| Web | 900 | 3.31 |
+| Late strands | 1500 | 3.53 |
+| Approach | 1800 | 0.79 |
+| Spiral | 2460 | 1.52 |
+| Encounter | 3250 | 1.19 |
+| Streams | 4010 | 1.14 |
+| Finale | 4680 | 1.10 |
+
+These are sustained speeds within each excerpt. They exclude the work of advancing between clips. A fresh full render took 65 min 57 s including setup and excluding video encoding. The 4,770 PNGs occupied 10.60 GB. All 747 preview frames matched the corresponding full-run PNGs byte for byte. The 159-second H.264 and AAC movie occupied 597 MB.
 
 ### Classic Cosmic Web orbit
 

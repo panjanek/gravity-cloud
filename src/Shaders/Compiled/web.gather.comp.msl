@@ -26,18 +26,18 @@ kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RW
 {
     do
     {
-        uint _40 = gl_GlobalInvocationID.x * Uniforms.axis;
-        if (_40 >= Uniforms.count)
+        uint _41 = gl_GlobalInvocationID.x * Uniforms.axis;
+        if (_41 >= Uniforms.count)
         {
             break;
         }
-        float4 _47 = particles._m0[_40];
-        uint4 _48 = as_type<uint4>(_47);
-        uint _50 = 4u * gl_GlobalInvocationID.x;
-        field._m0[_50] = _48.x;
-        field._m0[_50 + 1u] = _48.y;
-        field._m0[_50 + 2u] = _48.z;
-        field._m0[_50 + 3u] = _48.w;
+        float4 _48 = particles._m0[_41];
+        uint4 _49 = as_type<uint4>(_48);
+        uint _51 = 4u * gl_GlobalInvocationID.x;
+        field._m0[_51] = _49.x;
+        field._m0[_51 + 1u] = _49.y;
+        field._m0[_51 + 2u] = _49.z;
+        field._m0[_51 + 3u] = _49.w;
         break;
     } while(false);
 }

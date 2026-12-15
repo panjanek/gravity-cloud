@@ -26,55 +26,60 @@ kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RW
 {
     do
     {
-        uint _61 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
-        if (_61 >= Uniforms.count)
+        uint _64 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        if (_64 >= Uniforms.count)
         {
             break;
         }
-        uint3 _71 = uint3(floor(particles._m0[_61].xyz));
-        float3 _72 = fract(particles._m0[_61].xyz);
-        float3 _73 = float3(1.0) - _72;
-        float _74 = _73.x;
-        float _75 = _73.y;
-        float _76 = _74 * _75;
-        float _77 = _73.z;
-        uint3 _79 = _71 & uint3(127u);
-        float _92 = _72.x;
-        float _93 = _92 * _75;
-        uint3 _96 = (_71 + uint3(1u, 0u, 0u)) & uint3(127u);
-        float _110 = _72.y;
-        float _111 = _74 * _110;
-        uint3 _114 = (_71 + uint3(0u, 1u, 0u)) & uint3(127u);
-        float _128 = _92 * _110;
-        uint3 _131 = (_71 + uint3(1u, 1u, 0u)) & uint3(127u);
-        float _145 = _72.z;
-        uint3 _148 = (_71 + uint3(0u, 0u, 1u)) & uint3(127u);
-        uint3 _164 = (_71 + uint3(1u, 0u, 1u)) & uint3(127u);
-        float _177 = ((((((_76 * _77) * float(field._m0[2u * (_79.x + (128u * (_79.y + (128u * _79.z))))])) + ((_93 * _77) * float(field._m0[2u * (_96.x + (128u * (_96.y + (128u * _96.z))))]))) + ((_111 * _77) * float(field._m0[2u * (_114.x + (128u * (_114.y + (128u * _114.z))))]))) + ((_128 * _77) * float(field._m0[2u * (_131.x + (128u * (_131.y + (128u * _131.z))))]))) + ((_76 * _145) * float(field._m0[2u * (_148.x + (128u * (_148.y + (128u * _148.z))))]))) + ((_93 * _145) * float(field._m0[2u * (_164.x + (128u * (_164.y + (128u * _164.z))))]));
-        uint3 _180 = (_71 + uint3(0u, 1u, 1u)) & uint3(127u);
-        uint3 _196 = (_71 + uint3(1u)) & uint3(127u);
-        uint _225;
+        uint3 _74 = uint3(floor(particles._m0[_64].xyz));
+        float3 _75 = fract(particles._m0[_64].xyz);
+        float3 _76 = float3(1.0) - _75;
+        float _77 = _76.x;
+        float _78 = _76.y;
+        float _79 = _77 * _78;
+        float _80 = _76.z;
+        uint3 _82 = _74 & uint3(127u);
+        float _95 = _75.x;
+        float _96 = _95 * _78;
+        uint3 _99 = (_74 + uint3(1u, 0u, 0u)) & uint3(127u);
+        float _113 = _75.y;
+        float _114 = _77 * _113;
+        uint3 _117 = (_74 + uint3(0u, 1u, 0u)) & uint3(127u);
+        float _131 = _95 * _113;
+        uint3 _134 = (_74 + uint3(1u, 1u, 0u)) & uint3(127u);
+        float _148 = _75.z;
+        uint3 _151 = (_74 + uint3(0u, 0u, 1u)) & uint3(127u);
+        uint3 _167 = (_74 + uint3(1u, 0u, 1u)) & uint3(127u);
+        float _180 = ((((((_79 * _80) * float(field._m0[2u * (_82.x + (128u * (_82.y + (128u * _82.z))))])) + ((_96 * _80) * float(field._m0[2u * (_99.x + (128u * (_99.y + (128u * _99.z))))]))) + ((_114 * _80) * float(field._m0[2u * (_117.x + (128u * (_117.y + (128u * _117.z))))]))) + ((_131 * _80) * float(field._m0[2u * (_134.x + (128u * (_134.y + (128u * _134.z))))]))) + ((_79 * _148) * float(field._m0[2u * (_151.x + (128u * (_151.y + (128u * _151.z))))]))) + ((_96 * _148) * float(field._m0[2u * (_167.x + (128u * (_167.y + (128u * _167.z))))]));
+        uint3 _183 = (_74 + uint3(0u, 1u, 1u)) & uint3(127u);
+        uint3 _199 = (_74 + uint3(1u)) & uint3(127u);
+        uint _231;
         do
         {
+            if (Uniforms.count > 64000000u)
+            {
+                _231 = 32u;
+                break;
+            }
             if (Uniforms.count > 32000000u)
             {
-                _225 = 64u;
+                _231 = 64u;
                 break;
             }
             if (Uniforms.count > 16000000u)
             {
-                _225 = 128u;
+                _231 = 128u;
                 break;
             }
             if (Uniforms.count > 8000000u)
             {
-                _225 = 256u;
+                _231 = 256u;
                 break;
             }
-            _225 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+            _231 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
             break;
         } while(false);
-        ((device float*)&particles._m0[_61])[3] = ((_177 + ((_111 * _145) * float(field._m0[2u * (_180.x + (128u * (_180.y + (128u * _180.z))))]))) + ((_128 * _145) * float(field._m0[2u * (_196.x + (128u * (_196.y + (128u * _196.z))))]))) * (2097152.0 / (float(Uniforms.count) * float(_225)));
+        ((device float*)&particles._m0[_64])[3] = ((_180 + ((_114 * _148) * float(field._m0[2u * (_183.x + (128u * (_183.y + (128u * _183.z))))]))) + ((_131 * _148) * float(field._m0[2u * (_199.x + (128u * (_199.y + (128u * _199.z))))]))) * (2097152.0 / (float(Uniforms.count) * float(_231)));
         break;
     } while(false);
 }
