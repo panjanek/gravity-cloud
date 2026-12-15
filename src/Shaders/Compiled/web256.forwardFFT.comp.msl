@@ -68,211 +68,221 @@ kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RW
     threadgroup spvUnsafeArray<float2, 256> sharedData;
     do
     {
-        uint _72;
-        bool _73;
-        uint _103;
+        uint _74;
+        bool _75;
+        uint _105;
         do
         {
-            _72 = Uniforms.axis;
-            _73 = _72 == 0u;
-            if (_73)
+            _74 = Uniforms.axis;
+            _75 = _74 == 0u;
+            if (_75)
             {
-                _103 = (gl_WorkGroupID.x * 512u) + gl_LocalInvocationIndex;
+                _105 = (gl_WorkGroupID.x * 512u) + gl_LocalInvocationIndex;
                 break;
             }
-            uint _78 = gl_WorkGroupID.x % 129u;
-            uint _79 = gl_WorkGroupID.x / 129u;
-            uint _102;
-            if (_72 == 1u)
+            uint _80 = gl_WorkGroupID.x % 129u;
+            uint _81 = gl_WorkGroupID.x / 129u;
+            uint _104;
+            if (_74 == 1u)
             {
-                uint3 _94 = uint3(_78, gl_LocalInvocationIndex, _79) & uint3(255u);
-                _102 = _94.x + (256u * (_94.y + (256u * _94.z)));
+                uint3 _96 = uint3(_80, gl_LocalInvocationIndex, _81) & uint3(255u);
+                _104 = _96.x + (256u * (_96.y + (256u * _96.z)));
             }
             else
             {
-                uint3 _85 = uint3(_78, _79, gl_LocalInvocationIndex) & uint3(255u);
-                _102 = _85.x + (256u * (_85.y + (256u * _85.z)));
+                uint3 _87 = uint3(_80, _81, gl_LocalInvocationIndex) & uint3(255u);
+                _104 = _87.x + (256u * (_87.y + (256u * _87.z)));
             }
-            _103 = _102;
+            _105 = _104;
             break;
         } while(false);
-        uint _104 = gl_LocalInvocationIndex + 128u;
-        uint _136;
+        uint _106 = gl_LocalInvocationIndex + 128u;
+        uint _138;
         do
         {
-            if (_73)
+            if (_75)
             {
-                _136 = (gl_WorkGroupID.x * 512u) + _104;
+                _138 = (gl_WorkGroupID.x * 512u) + _106;
                 break;
             }
-            uint _111 = gl_WorkGroupID.x % 129u;
-            uint _112 = gl_WorkGroupID.x / 129u;
-            uint _135;
-            if (_72 == 1u)
+            uint _113 = gl_WorkGroupID.x % 129u;
+            uint _114 = gl_WorkGroupID.x / 129u;
+            uint _137;
+            if (_74 == 1u)
             {
-                uint3 _127 = uint3(_111, _104, _112) & uint3(255u);
-                _135 = _127.x + (256u * (_127.y + (256u * _127.z)));
+                uint3 _129 = uint3(_113, _106, _114) & uint3(255u);
+                _137 = _129.x + (256u * (_129.y + (256u * _129.z)));
             }
             else
             {
-                uint3 _118 = uint3(_111, _112, _104) & uint3(255u);
-                _135 = _118.x + (256u * (_118.y + (256u * _118.z)));
+                uint3 _120 = uint3(_113, _114, _106) & uint3(255u);
+                _137 = _120.x + (256u * (_120.y + (256u * _120.z)));
             }
-            _136 = _135;
+            _138 = _137;
             break;
         } while(false);
-        bool _141;
-        uint _138 = reverse_bits(gl_LocalInvocationIndex) >> 24u;
-        float2 _182;
+        bool _143;
+        uint _140 = reverse_bits(gl_LocalInvocationIndex) >> 24u;
+        float2 _187;
         do
         {
-            _141 = _72 != 0u;
-            if (_141)
+            _143 = _74 != 0u;
+            if (_143)
             {
-                uint _144 = 2u * _103;
-                _182 = as_type<float2>(uint2(field._m0[_144], field._m0[_144 + 1u]));
+                uint _146 = 2u * _105;
+                _187 = as_type<float2>(uint2(field._m0[_146], field._m0[_146 + 1u]));
                 break;
             }
-            uint _176;
+            uint _181;
             do
             {
+                if (Uniforms.count > 32000000u)
+                {
+                    _181 = 64u;
+                    break;
+                }
                 if (Uniforms.count > 16000000u)
                 {
-                    _176 = 128u;
+                    _181 = 128u;
                     break;
                 }
                 if (Uniforms.count > 8000000u)
                 {
-                    _176 = 256u;
+                    _181 = 256u;
                     break;
                 }
-                _176 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+                _181 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
                 break;
             } while(false);
-            _182 = (float2(float(field._m0[2u * _103]), float(field._m0[2u * (_103 + 256u)])) * (16777216.0 / (float(Uniforms.count) * float(_176)))) - float2(1.0);
+            _187 = (float2(float(field._m0[2u * _105]), float(field._m0[2u * (_105 + 256u)])) * (16777216.0 / (float(Uniforms.count) * float(_181)))) - float2(1.0);
             break;
         } while(false);
-        sharedData[_138] = _182;
-        float2 _226;
+        sharedData[_140] = _187;
+        float2 _234;
         do
         {
-            if (_141)
+            if (_143)
             {
-                uint _188 = 2u * _136;
-                _226 = as_type<float2>(uint2(field._m0[_188], field._m0[_188 + 1u]));
+                uint _193 = 2u * _138;
+                _234 = as_type<float2>(uint2(field._m0[_193], field._m0[_193 + 1u]));
                 break;
             }
-            uint _220;
+            uint _228;
             do
             {
+                if (Uniforms.count > 32000000u)
+                {
+                    _228 = 64u;
+                    break;
+                }
                 if (Uniforms.count > 16000000u)
                 {
-                    _220 = 128u;
+                    _228 = 128u;
                     break;
                 }
                 if (Uniforms.count > 8000000u)
                 {
-                    _220 = 256u;
+                    _228 = 256u;
                     break;
                 }
-                _220 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+                _228 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
                 break;
             } while(false);
-            _226 = (float2(float(field._m0[2u * _136]), float(field._m0[2u * (_136 + 256u)])) * (16777216.0 / (float(Uniforms.count) * float(_220)))) - float2(1.0);
+            _234 = (float2(float(field._m0[2u * _138]), float(field._m0[2u * (_138 + 256u)])) * (16777216.0 / (float(Uniforms.count) * float(_228)))) - float2(1.0);
             break;
         } while(false);
-        sharedData[_138 + 1u] = _226;
+        sharedData[_140 + 1u] = _234;
         threadgroup_barrier(mem_flags::mem_threadgroup);
-        for (uint _230 = 1u; _230 < 256u; )
+        for (uint _238 = 1u; _238 < 256u; )
         {
-            uint _235 = gl_LocalInvocationIndex % _230;
-            uint _237 = (gl_LocalInvocationIndex * 2u) - _235;
-            float _241 = ((-3.141592502593994140625) * float(_235)) / float(_230);
-            float _242 = sin(_241);
-            float _243 = cos(_241);
-            float2 _245 = sharedData[_237];
-            uint _246 = _237 + _230;
-            float2 _248 = sharedData[_246];
-            float2 _257 = float2((_243 * _248.x) - (_242 * _248.y), (_242 * _248.x) + (_243 * _248.y));
-            sharedData[_237] = _245 + _257;
-            sharedData[_246] = _245 - _257;
+            uint _243 = gl_LocalInvocationIndex % _238;
+            uint _245 = (gl_LocalInvocationIndex * 2u) - _243;
+            float _249 = ((-3.141592502593994140625) * float(_243)) / float(_238);
+            float _250 = sin(_249);
+            float _251 = cos(_249);
+            float2 _253 = sharedData[_245];
+            uint _254 = _245 + _238;
+            float2 _256 = sharedData[_254];
+            float2 _265 = float2((_251 * _256.x) - (_250 * _256.y), (_250 * _256.x) + (_251 * _256.y));
+            sharedData[_245] = _253 + _265;
+            sharedData[_254] = _253 - _265;
             threadgroup_barrier(mem_flags::mem_threadgroup);
-            _230 *= 2u;
+            _238 *= 2u;
             continue;
         }
-        if (_73)
+        if (_75)
         {
-            uint _262 = gl_WorkGroupID.x * 512u;
-            uint _266 = (256u - gl_LocalInvocationIndex) % 256u;
-            uint _269 = _262 + gl_LocalInvocationIndex;
-            float2 _277 = float2(sharedData[gl_LocalInvocationIndex].x + sharedData[_266].x, sharedData[gl_LocalInvocationIndex].y - sharedData[_266].y) * 0.5;
-            uint _280 = 2u * _269;
-            field._m0[_280] = as_type<uint>(_277.x);
-            field._m0[_280 + 1u] = as_type<uint>(_277.y);
-            float2 _290 = float2(sharedData[gl_LocalInvocationIndex].y + sharedData[_266].y, sharedData[_266].x - sharedData[gl_LocalInvocationIndex].x) * 0.5;
-            uint _293 = 2u * (_269 + 256u);
-            field._m0[_293] = as_type<uint>(_290.x);
-            field._m0[_293 + 1u] = as_type<uint>(_290.y);
+            uint _270 = gl_WorkGroupID.x * 512u;
+            uint _274 = (256u - gl_LocalInvocationIndex) % 256u;
+            uint _277 = _270 + gl_LocalInvocationIndex;
+            float2 _285 = float2(sharedData[gl_LocalInvocationIndex].x + sharedData[_274].x, sharedData[gl_LocalInvocationIndex].y - sharedData[_274].y) * 0.5;
+            uint _288 = 2u * _277;
+            field._m0[_288] = as_type<uint>(_285.x);
+            field._m0[_288 + 1u] = as_type<uint>(_285.y);
+            float2 _298 = float2(sharedData[gl_LocalInvocationIndex].y + sharedData[_274].y, sharedData[_274].x - sharedData[gl_LocalInvocationIndex].x) * 0.5;
+            uint _301 = 2u * (_277 + 256u);
+            field._m0[_301] = as_type<uint>(_298.x);
+            field._m0[_301 + 1u] = as_type<uint>(_298.y);
             if (gl_LocalInvocationIndex == 0u)
             {
-                float2 _313 = float2(sharedData[128u].x + sharedData[128u].x, sharedData[128u].y - sharedData[128u].y) * 0.5;
-                uint _316 = 2u * (_262 + 128u);
-                field._m0[_316] = as_type<uint>(_313.x);
-                field._m0[_316 + 1u] = as_type<uint>(_313.y);
-                float2 _326 = float2(sharedData[128u].y + sharedData[128u].y, sharedData[128u].x - sharedData[128u].x) * 0.5;
-                uint _329 = 2u * (_262 + 384u);
-                field._m0[_329] = as_type<uint>(_326.x);
-                field._m0[_329 + 1u] = as_type<uint>(_326.y);
+                float2 _321 = float2(sharedData[128u].x + sharedData[128u].x, sharedData[128u].y - sharedData[128u].y) * 0.5;
+                uint _324 = 2u * (_270 + 128u);
+                field._m0[_324] = as_type<uint>(_321.x);
+                field._m0[_324 + 1u] = as_type<uint>(_321.y);
+                float2 _334 = float2(sharedData[128u].y + sharedData[128u].y, sharedData[128u].x - sharedData[128u].x) * 0.5;
+                uint _337 = 2u * (_270 + 384u);
+                field._m0[_337] = as_type<uint>(_334.x);
+                field._m0[_337 + 1u] = as_type<uint>(_334.y);
             }
             break;
         }
-        float2 _337 = sharedData[gl_LocalInvocationIndex] * 1.0;
-        bool _338 = _72 == 2u;
-        float2 _357;
-        if (_338)
+        float2 _345 = sharedData[gl_LocalInvocationIndex] * 1.0;
+        bool _346 = _74 == 2u;
+        float2 _365;
+        if (_346)
         {
-            float3 _348 = sin(float3(uint3(_103 % 256u, (_103 / 256u) % 256u, _103 / 65536u)) * 0.012271846644580364227294921875);
-            float2 _356;
-            if (_103 == 0u)
+            float3 _356 = sin(float3(uint3(_105 % 256u, (_105 / 256u) % 256u, _105 / 65536u)) * 0.012271846644580364227294921875);
+            float2 _364;
+            if (_105 == 0u)
             {
-                _356 = float2(0.0);
+                _364 = float2(0.0);
             }
             else
             {
-                _356 = _337 * ((-0.25) / dot(_348, _348));
+                _364 = _345 * ((-0.25) / dot(_356, _356));
             }
-            _357 = _356;
+            _365 = _364;
         }
         else
         {
-            _357 = _337;
+            _365 = _345;
         }
-        uint _360 = 2u * _103;
-        field._m0[_360] = as_type<uint>(_357.x);
-        field._m0[_360 + 1u] = as_type<uint>(_357.y);
-        float2 _368 = sharedData[_104] * 1.0;
-        float2 _387;
-        if (_338)
+        uint _368 = 2u * _105;
+        field._m0[_368] = as_type<uint>(_365.x);
+        field._m0[_368 + 1u] = as_type<uint>(_365.y);
+        float2 _376 = sharedData[_106] * 1.0;
+        float2 _395;
+        if (_346)
         {
-            float3 _378 = sin(float3(uint3(_136 % 256u, (_136 / 256u) % 256u, _136 / 65536u)) * 0.012271846644580364227294921875);
-            float2 _386;
-            if (_136 == 0u)
+            float3 _386 = sin(float3(uint3(_138 % 256u, (_138 / 256u) % 256u, _138 / 65536u)) * 0.012271846644580364227294921875);
+            float2 _394;
+            if (_138 == 0u)
             {
-                _386 = float2(0.0);
+                _394 = float2(0.0);
             }
             else
             {
-                _386 = _368 * ((-0.25) / dot(_378, _378));
+                _394 = _376 * ((-0.25) / dot(_386, _386));
             }
-            _387 = _386;
+            _395 = _394;
         }
         else
         {
-            _387 = _368;
+            _395 = _376;
         }
-        uint _390 = 2u * _136;
-        field._m0[_390] = as_type<uint>(_387.x);
-        field._m0[_390 + 1u] = as_type<uint>(_387.y);
+        uint _398 = 2u * _138;
+        field._m0[_398] = as_type<uint>(_395.x);
+        field._m0[_398 + 1u] = as_type<uint>(_395.y);
         break;
     } while(false);
 }

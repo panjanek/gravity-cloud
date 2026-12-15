@@ -51,7 +51,7 @@ Options on the command line override JSON regardless of order. All relative path
 | Purpose | Command-line arguments | JSON fields |
 |---|---|---|
 | Scene | `--mode cloud\|web\|galaxy`, `--n`, `--seed` | `simulation.mode`, `particles`, `seed` |
-| [Galaxy](galaxy.md) | `--rotation-source halo\|tracers`, `--halo`, `--anchor`, `--birth-step`, `--refine`, `--follow`, `--tracers`, disk and light options | `simulation.galaxy` |
+| [Galaxy](galaxy.md) | `--rotation-source halo\|tracers`, `--halo`, `--anchor`, `--birth-step`, `--spin-steps`, `--refine`, `--follow`, `--tracers`, disk and light options | `simulation.galaxy` |
 | GPU API | `--backend auto\|direct3d12\|vulkan\|metal` | top-level `backend` |
 | Web | `--layout`, `--mesh`, `--field`, `--contrast`, `--steps-to-one` | `simulation.layout`, `gravityMesh`, `initialField`, `initialContrast`, `stepsToOne` |
 | Cloud | `--preset`, `--compute`, `--solver`, `--theta`, `--epsilon`, `--dt`, `--workers` | same names in `simulation` |
@@ -76,24 +76,41 @@ The CLI uses **Adaptive** for Web and Galaxy jobs that omit the palette. The liv
 | `violet` | Projected brightness maps to violet, peach and gold. |
 | `classic` | Original blue and gold projection with broad spatial filtering. |
 
-These are illustrative colors. The simulation tracks collisionless matter and does not model gas temperature. At the imposed halo spin, Adaptive eases the velocity tint down and back up inside the halo over three expansion steps at the default resolution. This prevents a one-frame color jump. Velocity always shows the instantaneous motion.
+These are illustrative colors. The simulation tracks collisionless matter and does not model gas temperature. Adaptive tracks the gradual change in halo velocity. Only with `--spin-steps 0` does it ease the velocity tint down and back up inside the halo over three expansion steps at the default resolution. This prevents a one-frame color jump. Velocity always shows the instantaneous motion.
 
 Non-classic palettes mix subpixel points, a 3×3 fine layer, a 13×13 diffuse layer and a wider glow. Use **Sharpness** (`0–1`, default `0.5`) to control point detail and **Diffuse glow** (`0–1`, default `0.5`) for soft light. Classic keeps its original spatial filter and does not accept those two controls.
 
 **Frame blend** (`temporalSmoothing`, `0–1`, default `0`) works with all five palettes. At 1, each image averages the current and previous unfiltered frames. At 0, there is no blending. The first frame always stands alone. Preview and resume render the preceding frame when needed without saving it. The HUD is drawn after blending. This filter is independent of the reserved `motionBlur` setting.
 
-Glass supports 16M and 32M particles. Lattice uses perfect cubes through 8M. The [Retribution example](../examples/retribution-32m-720p.json) uses 32M particles with the 128³ gravity mesh, 64³ initial field, local gravity refinement and a continuous orbit. To preview the same seven timestamps at 720p, then render the remaining frames, run
+Glass supports 16M, 32M and 64M particles. Lattice uses perfect cubes through 8M. The [Retribution example](../examples/retribution-32m-720p.json) uses 32M particles with the 128³ gravity mesh, 64³ initial field, local gravity refinement and a continuous orbit. To preview the same seven timestamps at 720p, then render the remaining frames, run
 
 ```sh
 dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --preview-frames 150,905,1590,1985,2662,3290,4550
 dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --resume
 ```
 
-Add music separately in FFmpeg. This example uses a local copy of Retribution by Mehul Choudhary. The 4,770 PNGs and audio stay outside the repository.
+To compare the web, approach and spin-up at 1080p, use separate output directories for each particle count. The same seed preserves the large-scale structure. The smaller structures and subsequent orbits can differ.
 
 ```sh
-ffmpeg -n -framerate 30 -i renders/retribution-32m-adaptive-720p/frame-%06d.png -i "retribution-by-mehul-choudhary.mp3" -map 0:v:0 -map 1:a:0 -t 159 -vf "format=gbrp,fade=t=in:s=0:n=20,fade=t=out:s=4734:n=35,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" -c:v libx264 -preset medium -crf 13 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -af "aresample=48000,volume=-6.5dB,afade=t=out:st=157.8:d=1.2" -c:a aac -b:a 320k -movflags +faststart -metadata comment="Music by Mehul Choudhary - Retribution" renders/retribution.mp4
+dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --size 1920x1080 --n 32000000 --preview-frames 905,1590,1985,2360,2420,2480,2579,2662,2805 --out renders/adaptive-1080/32m
+dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --size 1920x1080 --n 64000000 --preview-frames 905,1590,1985,2360,2420,2480,2579,2662,2805 --out renders/adaptive-1080/64m
 ```
+
+### Render the 64M Retribution movie
+
+The full 1080p cut uses the same camera and timeline as the 720p example. The original halo starts spinning at step 706 and reaches full strength over nine reference steps, about four seconds on screen. The command writes 4,770 frames and saves the resolved settings in the output folder's `config.json`. Run it again to resume an interrupted render.
+
+```sh
+dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --n 64000000 --size 1920x1080 --out renders/retribution-64m-adaptive-1080p --resume
+```
+
+Add music separately with FFmpeg using a local copy of *Retribution* by Mehul Choudhary. The following command preserves the 30 fps timing and adds short opening and closing fades. Generated frames, music and movies stay outside Git.
+
+```sh
+ffmpeg -n -framerate 30 -i renders/retribution-64m-adaptive-1080p/frame-%06d.png -i "retribution-by-mehul-choudhary.mp3" -map 0:v:0 -map 1:a:0 -t 159 -vf "format=gbrp,fade=t=in:s=0:n=20,fade=t=out:s=4734:n=35,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" -c:v libx264 -preset medium -crf 13 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -af "aresample=48000,volume=-6.5dB,afade=t=out:st=157.8:d=1.2" -c:a aac -b:a 320k -movflags +faststart -metadata title="Cosmic Web - From Glass to Galaxy | Retribution - 64M Adaptive" -metadata comment="Music by Mehul Choudhary - Retribution" renders/glass-to-galaxy-retribution-64m-adaptive-1080p.mp4
+```
+
+For the 32M, 720p sequence, substitute `renders/retribution-32m-spinup-720p/frame-%06d.png` and choose a different output filename.
 
 ### Timing
 
@@ -175,6 +192,28 @@ ffmpeg -framerate 60 -i renders/cosmic-web/frame-%06d.png -c:v libx264 -crf 16 -
 ```
 
 ## Measured output speed
+
+### Adaptive Galaxy previews
+
+The Retribution flight at 1920 × 1080 on Intel Arc 140T with Direct3D 12 used a 128³ mesh, 64³ initial field, 4× local refinement and nine steps of spin-up. These runs include 456 PNGs and all simulation steps through step 735.06. The solver advances even between disjoint preview clips. The timings exclude video encoding and vary with other workloads.
+
+| Particles | Initialization | First PNG | Total | Peak process working set |
+|---|---:|---:|---:|---:|
+| 32M | 29 s | 66 s | 4 min 38 s | 1.59 GiB |
+| 64M | 66 s | 147 s | 8 min 27 s | 2.90 GiB |
+
+The working set includes CPU and driver allocations on this shared-memory system. A follow-up 64M run peaked at 2.91 GiB during setup and settled near 2.13 GiB after releasing the temporary glass. Frame 905 was byte-identical across the two runs. At the same force resolution, 64M reduced grain in filaments and around the rotating core.
+
+The full 64M, 1080p run took 33 min 50 s to write 4,770 PNGs (12.89 GB) with FFmpeg encoding concurrently. The final H.264 and AAC movie occupied 1.10 GB. All 456 preview frames matched the corresponding full-run PNGs byte for byte.
+
+```powershell
+$frames = (900..989 + 1589..1590 + 1940..2029 + 2310..2579 + 2661..2662 + 2804..2805) -join ','
+foreach ($n in 32000000,64000000) {
+    & $cli render --config examples/retribution-32m-720p.json --size 1920x1080 --n $n --preview-frames $frames --out "renders/bench-adaptive-$n"
+}
+```
+
+### Classic Cosmic Web orbit
 
 Windows x64, Intel Arc 140T, Direct3D 12, .NET 10 Release. Each run rendered a 20-frame orbit from steps 493 through 512 with 8 million particles, a 256³ gravity mesh, a 128³ initial field and 512 steps to a = 1. Rates cover frames 2–20 and include one solver step per frame, projection, readback, PNG compression, writing and hashing. Total times also include startup and replay to step 493.
 

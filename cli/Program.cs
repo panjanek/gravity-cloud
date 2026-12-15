@@ -48,14 +48,14 @@ static class Program
             $"{selected:N0} of {t.Count:N0} frames  |  steps {t.FirstStep:0.####} to {t.LastStep:0.####}  |  " +
             $"{raw * selected / (1L<<30):0.00} GiB uncompressed (PNG sizes vary)\nOutput  {o.Output}";
         if (o.Web != null) plan += $"\nMesh {o.Web.Mesh}³  |  field {o.Web.Field}³  |  " +
-            $"{o.Web.Resolution} steps to a = 1  |  {(5L*o.Web.Mesh*o.Web.Mesh*o.Web.Mesh*4 + o.Web.Count*64L)/(1<<20)} MiB mesh and particle buffers" +
+            $"{o.Web.Resolution} steps to a = 1  |  {(5L*o.Web.Mesh*o.Web.Mesh*o.Web.Mesh*4 + (o.Web.Count+o.Web.UploadCount)*32L)/(1<<20)} MiB mesh, particles and upload" +
             $"\nPalette {o.Appearance.Name}" + (o.Appearance.Palette == WebPalette.Classic ? "" :
                 $"  |  sharpness {o.Appearance.Sharpness}  |  glow {o.Appearance.Glow}") +
             $"  |  temporal smoothing {o.Appearance.TemporalSmoothing}";
         if (o.Web?.Galaxy is { } g)
             plan += $"\nHalo {g.Halo} at step {g.SelectAt(o.Web.Resolution)}  |  " +
                 (g.RotateHalo ? "Spin existing particles" : $"Add {g.Tracers:N0} tracers") + $" at step {g.Birth(o.Web.Resolution)}" +
-                $"  |  refinement {(g.Refine ? "4×" : "off")}" +
+                $"  |  spin-up {g.SpinSteps} reference steps  |  refinement {(g.Refine ? "4×" : "off")}" +
                 (t.LastStep <= g.Birth(o.Web.Resolution) ? "\nThis range ends before rotation becomes visible." : "");
         if (request.DryRun)
         {
@@ -132,6 +132,10 @@ static class Program
             cancel.ThrowIfCancellationRequested();
             if (o.Web.Count > 8_000_000 && percent % 10 == 0) output.Report($"Preparing glass  |  {percent}%");
         });
+        // Release the large temporary sorted glass before allocating output
+        // frames. A long GPU-only render creates little managed GC pressure.
+        if (web != null && web.Settings.UploadCount < web.Settings.Count)
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         var cloud = web == null ? new Simulation(o.Model, o.UseGpu ? renderer.Compute : null) : null;
         var current = new Snapshot(cloud?.Model.N ?? 0);
         var previous = new Snapshot(current.Bodies.Length);
@@ -176,7 +180,7 @@ static class Program
                 }
                 if (!seeded && web.RotationActive)
                 {
-                    string action = galaxy.RotateHalo ? "Halo spin applied" : "Disk initialized";
+                    string action = galaxy.RotateHalo ? "Halo spin started" : "Disk initialized";
                     output.Report($"{action} at step {galaxy.Birth(web.Settings.Resolution)}.");
                     seeded = true;
                 }

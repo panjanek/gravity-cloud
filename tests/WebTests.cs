@@ -9,11 +9,39 @@ public class WebTests
 {
     [TestCase(16_000_000)]
     [TestCase(32_000_000)]
+    [TestCase(64_000_000)]
     public void LargeCountsRequireGlass(int n)
     {
         var args = new[] { "--mode", "galaxy", "--n", n.ToString() };
         Assert.That(Options.Parse(args).Web!.Count, Is.EqualTo(n));
+        Assert.That(Options.Parse(args).Web!.UploadCount, Is.EqualTo(500_000));
         Assert.Throws<ArgumentException>(() => Options.Parse([..args, "--layout", "lattice"]));
+    }
+
+    [Test]
+    public void StreamingSeedMatchesSingleBlockIncludingPartialTail()
+    {
+        const int n = 30_005;
+        var points = new Vector4[n];
+        var random = new Random(555);
+        for (int i = 0; i < n; i++)
+            points[i] = new(random.NextSingle()*128,random.NextSingle()*128,random.NextSingle()*128,1);
+        Vector3[] Sorted(int block) => WebSeed.OrderGlass(n, new Vector4[block],
+            (first, dest) => points.AsSpan(first, dest.Length).CopyTo(dest));
+        var glass = Sorted(5000);
+        Assert.That(glass.AsSpan().SequenceEqual(Sorted(n)), Is.True);
+        var settings = new WebSettings(n, 321);
+        var field = WebSeed.Field(settings.Contrast, settings.Seed, settings.Field);
+        var full = WebSeed.Bodies(settings, glass);
+        const int size = 10_000;
+        var scratch = new Vector4[2*size];
+        for (int first = 0; first < n; first += size)
+        {
+            WebSeed.Fill(settings, glass, field, first, scratch);
+            int length = Math.Min(size,n-first);
+            Assert.That(scratch.AsSpan(0,length).SequenceEqual(full.AsSpan(first,length)), Is.True);
+            Assert.That(scratch.AsSpan(size,length).SequenceEqual(full.AsSpan(n+first,length)), Is.True);
+        }
     }
 
     [TestCase(64*64*64+1)]

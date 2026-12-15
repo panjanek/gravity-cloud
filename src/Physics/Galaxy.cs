@@ -7,7 +7,7 @@ sealed record GalaxySettings(int? BirthStep = null, int Halo = 1, float[]? Ancho
     int Tracers = 196608, float DiskRadius = 5.2f, float Thickness = 0.045f,
     float Tilt = 14, float Azimuth = 55, float Spin = 1,
     float WebLight = 0.035f, float DiskLight = 1, bool Refine = true, bool Follow = true,
-    string RotationSource = "tracers")
+    string RotationSource = "tracers", int SpinSteps = 9)
 {
     // Files written before the halo option have a galaxy object with no source.
     // Keep those and explicit tracer options on the massless path.
@@ -21,9 +21,20 @@ sealed record GalaxySettings(int? BirthStep = null, int Halo = 1, float[]? Ancho
     public int Birth(int resolution) => BirthStep ?? (int)Math.Round(706.0 * resolution / 512);
     public int SelectAt(int resolution) => Math.Max(0, Birth(resolution) - 96 * resolution / 512);
 
+    // Measure the ramp in reference steps so changing integration accuracy
+    // does not change the duration at a given expansion rate.
+    public float SpinProgress(double step, int resolution)
+    {
+        double elapsed = step - Birth(resolution);
+        if (elapsed <= 0) return 0;
+        if (SpinSteps == 0) return 1;
+        float u = (float)Math.Min(1, elapsed * 512 / (SpinSteps * resolution));
+        return u*u*(3 - 2*u);
+    }
+
     public static bool IsOption(string key) => key is "--birth-step" or "--halo" or "--anchor" or "--tracers" or "--disk-radius" or "--disk-thickness"
         or "--disk-tilt" or "--disk-azimuth" or "--disk-spin" or "--web-light" or "--disk-light" or "--refine" or "--follow"
-        or "--rotation-source";
+        or "--rotation-source" or "--spin-steps";
 
     public GalaxySettings WithOption(string key, string value)
     {
@@ -39,6 +50,7 @@ sealed record GalaxySettings(int? BirthStep = null, int Halo = 1, float[]? Ancho
             "--disk-radius" => this with { DiskRadius = float.Parse(value) },
             "--disk-thickness" => this with { Thickness = float.Parse(value) },
             "--disk-spin" => this with { Spin = float.Parse(value) },
+            "--spin-steps" => this with { SpinSteps = int.Parse(value) },
             "--disk-tilt" => this with { Tilt = float.Parse(value) },
             "--disk-azimuth" => this with { Azimuth = float.Parse(value) },
             "--web-light" => this with { WebLight = float.Parse(value) },
@@ -53,6 +65,8 @@ sealed record GalaxySettings(int? BirthStep = null, int Halo = 1, float[]? Ancho
     {
         if (RotationSource is not ("halo" or "tracers"))
             throw new ArgumentException("Choose halo or tracers for the rotation source.");
+        if (SpinSteps is < 0 or > 96)
+            throw new ArgumentException("Choose 0–96 reference steps for spin-up.");
         if (Birth(resolution) <= 96 * resolution / 512 || Birth(resolution) > 10 * resolution)
             throw new ArgumentException("Choose a rotation step after the tracking interval and within ten reference epochs.");
         if (Halo is < 1 or > 4 || Anchor != null && (Anchor.Length != 3 || Anchor.Any(v => !(v >= 0 && v <= 1))))
@@ -220,9 +234,16 @@ static class Halo
 
     public static Vector4[] Disk(WebSettings w, Vector3 center, ReadOnlySpan<Vector4> state)
     {
+        var (mass, velocity, _, _) = Profile(w,center,state);
+        return Disk(w, center, mass, velocity);
+    }
+
+    public static Vector4[] Disk(WebSettings w, Vector3 center, ReadOnlySpan<int> mass, Vector3 velocity)
+    {
         var g = w.Galaxy!;
         float unit = w.Mesh / 128f;
-        var (mass, velocity, gravity, epsilon) = Profile(w,center,state);
+        float gravity = 1.5f * w.Mesh * w.Mesh * w.Mesh / (4 * MathF.PI * w.Count);
+        float epsilon = g.Refine ? .25f : 1;
         var random = new Random(w.Seed ^ 0x74696465);
         float Normal() => MathF.Sqrt(-2 * MathF.Log(1-random.NextSingle())) * MathF.Cos(MathF.Tau * random.NextSingle());
         var z = g.Normal;
@@ -241,7 +262,10 @@ static class Halo
             var pos = center + r*(cos*a+sin*b) + Normal()*unit*g.Thickness*z;
             var v = velocity + g.Spin * speed * (cos*b-sin*a) + 1.3f*unit*new Vector3(Normal(),Normal(),Normal());
             float Periodic(float x) => x - w.Mesh * MathF.Floor(x/w.Mesh);
-            disk[i] = new(Periodic(pos.X), Periodic(pos.Y), Periodic(pos.Z), 0);
+            // Carry luminosity with the tracer. A fixed circular mask in
+            // world space would also hide the arms as they stretch out.
+            float t = Math.Clamp((1-u)/.48f, 0, 1);
+            disk[i] = new(Periodic(pos.X), Periodic(pos.Y), Periodic(pos.Z), t*t*(3-2*t));
             disk[g.Tracers+i] = new(v,0);
         }
         return disk;

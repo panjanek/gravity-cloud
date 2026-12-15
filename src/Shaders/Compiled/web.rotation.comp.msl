@@ -1,0 +1,236 @@
+#pragma clang diagnostic ignored "-Wunused-variable"
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+#include <metal_atomic>
+
+using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+struct type_RWStructuredBuffer_uint
+{
+    uint _m0[1];
+};
+
+struct type_RWStructuredBuffer_v4float
+{
+    float4 _m0[1];
+};
+
+struct type_Uniforms
+{
+    uint count;
+    uint phase;
+    float box;
+    float strength;
+    float4 center;
+    float4 pole;
+    float4 law;
+};
+
+kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWStructuredBuffer_v4float& particles [[buffer(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]], uint gl_LocalInvocationIndex [[thread_index_in_threadgroup]])
+{
+    threadgroup spvUnsafeArray<float4, 128> partial;
+    do
+    {
+        uint _86 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        if (Uniforms.phase == 5u)
+        {
+            uint _95 = _86 + uint(Uniforms.pole.x);
+            if (_95 < Uniforms.count)
+            {
+                float3 _113 = fract((particles._m0[_95].xyz + Uniforms.center.xyz) / float3(Uniforms.box)) * Uniforms.box;
+                particles._m0[_95] = float4(_113.x, _113.y, _113.z, particles._m0[_95].w);
+            }
+            break;
+        }
+        bool _120;
+        if (Uniforms.phase != 1u)
+        {
+            _120 = Uniforms.phase == 3u;
+        }
+        else
+        {
+            _120 = true;
+        }
+        if (_120)
+        {
+            float4 _124;
+            _124 = float4(0.0);
+            for (uint _127 = gl_LocalInvocationIndex; _127 < ((Uniforms.count + 127u) / 128u); )
+            {
+                uint _135 = 4u * _127;
+                _124 += as_type<float4>(uint4(field._m0[2048u + _135], field._m0[_135 + 2049u], field._m0[_135 + 2050u], field._m0[_135 + 2051u]));
+                _127 += 128u;
+                continue;
+            }
+            partial[gl_LocalInvocationIndex] = _124;
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            for (uint _152 = 64u; _152 > 0u; _152 = _152 >> 1u)
+            {
+                if (gl_LocalInvocationIndex < _152)
+                {
+                    partial[gl_LocalInvocationIndex] += partial[gl_LocalInvocationIndex + _152];
+                }
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+            }
+            if (gl_LocalInvocationIndex == 0u)
+            {
+                float3 _179;
+                if (partial[0].w > 0.0)
+                {
+                    _179 = partial[0].xyz / float3(partial[0].w);
+                }
+                else
+                {
+                    _179 = float3(0.0);
+                }
+                bool _180 = Uniforms.phase == 1u;
+                uint _182 = uint(_180 ? 1028 : 1032);
+                field._m0[_182] = as_type<uint>(_179.x);
+                field._m0[_182 + 1u] = as_type<uint>(_179.y);
+                field._m0[_182 + 2u] = as_type<uint>(_179.z);
+                field._m0[_182 + 3u] = 0u;
+                if (_180)
+                {
+                    for (uint _199 = 0u, _202 = 0u; _202 <= 1024u; )
+                    {
+                        uint _207 = field._m0[_202];
+                        uint _200 = _199 + _207;
+                        field._m0[_202] = _200;
+                        _199 = _200;
+                        _202++;
+                        continue;
+                    }
+                }
+            }
+            break;
+        }
+        bool _210 = _86 < Uniforms.count;
+        float4 _359;
+        if (_210)
+        {
+            float4 _214 = particles._m0[_86];
+            float3 _219 = _214.xyz - Uniforms.center.xyz;
+            float3 _226 = _219 - (rint(_219 / float3(Uniforms.box)) * Uniforms.box);
+            float _227 = length(_226);
+            float4 _358;
+            if (Uniforms.phase == 0u)
+            {
+                if (_227 <= Uniforms.center.w)
+                {
+                    uint _241 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[uint((1024.0 * _227) / Uniforms.center.w)], 1u, memory_order_relaxed);
+                }
+                float4 _253;
+                if (_227 <= (Uniforms.box * 0.005859375))
+                {
+                    _253 = float4(particles._m0[Uniforms.count + _86].xyz, 1.0);
+                }
+                else
+                {
+                    _253 = float4(0.0);
+                }
+                _358 = _253;
+            }
+            else
+            {
+                float4 _357;
+                if (_227 < Uniforms.center.w)
+                {
+                    float _265 = Uniforms.strength * smoothstep(0.0, 1.0, 2.0 * (1.0 - (_227 / Uniforms.center.w)));
+                    float _274 = (_265 * (Uniforms.law.w - Uniforms.law.z)) / (1.0 - (_265 * Uniforms.law.z));
+                    float4 _356;
+                    if (Uniforms.phase == 2u)
+                    {
+                        float _283 = (_227 * _227) + (Uniforms.law.y * Uniforms.law.y);
+                        float _296 = sqrt((Uniforms.law.x * float(field._m0[uint((1024.0 * _227) / Uniforms.center.w)])) / (_283 * sqrt(_283)));
+                        uint _322 = Uniforms.count + _86;
+                        float3 _327 = (((as_type<float4>(uint4(field._m0[1028u], field._m0[1029u], field._m0[1030u], field._m0[1031u])).xyz + (cross(Uniforms.pole.xyz, _226) * (Uniforms.pole.w * _296))) - (Uniforms.pole.xyz * ((0.2800000011920928955078125 * _296) * dot(Uniforms.pole.xyz, _226)))) - particles._m0[_322].xyz) * _274;
+                        float3 _330 = particles._m0[_322].xyz + _327;
+                        particles._m0[_322] = float4(_330.x, _330.y, _330.z, particles._m0[_322].w);
+                        _356 = float4(_327, _274);
+                    }
+                    else
+                    {
+                        uint _349 = Uniforms.count + _86;
+                        float3 _353 = particles._m0[_349].xyz - (as_type<float4>(uint4(field._m0[1032u], field._m0[1033u], field._m0[1034u], field._m0[1035u])).xyz * _274);
+                        particles._m0[_349] = float4(_353.x, _353.y, _353.z, particles._m0[_349].w);
+                        _356 = float4(0.0);
+                    }
+                    _357 = _356;
+                }
+                else
+                {
+                    _357 = float4(0.0);
+                }
+                _358 = _357;
+            }
+            _359 = _358;
+        }
+        else
+        {
+            _359 = float4(0.0);
+        }
+        if (Uniforms.phase != 4u)
+        {
+            partial[gl_LocalInvocationIndex] = _359;
+            threadgroup_barrier(mem_flags::mem_threadgroup);
+            for (uint _365 = 64u; _365 > 0u; _365 = _365 >> 1u)
+            {
+                if (gl_LocalInvocationIndex < _365)
+                {
+                    partial[gl_LocalInvocationIndex] += partial[gl_LocalInvocationIndex + _365];
+                }
+                threadgroup_barrier(mem_flags::mem_threadgroup);
+            }
+            if ((gl_LocalInvocationIndex == 0u) ? _210 : false)
+            {
+                uint _384 = 4u * (_86 / 128u);
+                field._m0[2048u + _384] = as_type<uint>(partial[0].x);
+                field._m0[_384 + 2049u] = as_type<uint>(partial[0].y);
+                field._m0[_384 + 2050u] = as_type<uint>(partial[0].z);
+                field._m0[_384 + 2051u] = as_type<uint>(partial[0].w);
+            }
+        }
+        break;
+    } while(false);
+}

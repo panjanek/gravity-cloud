@@ -423,6 +423,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 Control.DiskTilt => g with { Tilt = (float)value },
                 Control.DiskAzimuth => g with { Azimuth = (float)value },
                 Control.Spin => g with { Spin = (float)value },
+                Control.SpinSteps => g with { SpinSteps = (int)value },
                 Control.WebLight => g with { WebLight = (float)value },
                 Control.DiskLight => g with { DiskLight = (float)value },
                 _ => g

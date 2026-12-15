@@ -35,7 +35,7 @@ public class GalaxyTests
         try
         {
             var job = Request("--halo","3","--anchor","0.1,0.5,0.7","--birth-step","800",
-                "--disk-spin","-1.1","--disk-radius","4","--disk-thickness","0.04",
+                "--disk-spin","-1.1","--spin-steps","12","--disk-radius","4","--disk-thickness","0.04",
                 "--disk-light","1.5","--web-light","0.2","--tracers","32768","--follow","off");
             File.WriteAllText(file,job.Config.Serialize());
             var second = RenderRequest.Parse(["render","--config",file,"--disk-tilt","68","--refine","off"]);
@@ -45,12 +45,32 @@ public class GalaxyTests
             Assert.That(g.Tilt, Is.EqualTo(68));
             Assert.That(g.Refine || g.Follow, Is.False);
             Assert.That(g.Spin, Is.EqualTo(-1.1f));
+            Assert.That(g.SpinSteps, Is.EqualTo(12));
             Assert.That(g.Tracers, Is.EqualTo(32768));
             Assert.That(g.Birth(512), Is.EqualTo(800));
         }
         finally { File.Delete(file); }
     }
 
+    [TestCase(256)]
+    [TestCase(512)]
+    [TestCase(2048)]
+    public void SpinStartsGentlyAndScalesWithResolution(int resolution)
+    {
+        var g = new GalaxySettings();
+        int birth = g.Birth(resolution);
+        float At(double elapsed) => g.SpinProgress(birth + elapsed * resolution / 512, resolution);
+        Assert.That(At(-1), Is.Zero);
+        Assert.That(At(0), Is.Zero);
+        Assert.That(At(.1), Is.InRange(0.0001f, 0.001f));
+        Assert.That(At(4.5), Is.EqualTo(.5f));
+        Assert.That(At(9), Is.EqualTo(1));
+        Assert.That(At(12), Is.EqualTo(1));
+        Assert.That((g with { SpinSteps = 0 }).SpinProgress(birth+.001, resolution), Is.EqualTo(1));
+    }
+
+    [TestCase("--spin-steps -1")]
+    [TestCase("--spin-steps 97")]
     [TestCase("--halo 0")]
     [TestCase("--disk-spin NaN")]
     [TestCase("--disk-radius -1")]
@@ -121,6 +141,10 @@ public class GalaxyTests
         var b = Halo.Disk(settings with {Galaxy=settings.Galaxy! with {Spin=-1}},Vector3.Zero,state);
         Assert.That(Halo.Disk(settings,Vector3.Zero,state), Is.EqualTo(a));
         Assert.That(state,Is.EqualTo(original));
+        var light = a.Take(settings.Galaxy!.Tracers).Select(p => p.W).ToArray();
+        Assert.That(light, Has.All.InRange(0f,1f));
+        Assert.That(light.Any(v => v is > 0 and < .1f), Is.True);
+        Assert.That(light.Any(v => v == 1), Is.True);
         float Momentum(Vector4[] disk)
         {
             float sum = 0;
@@ -213,6 +237,61 @@ public class GalaxyTests
             Assert.That(web.ChangeGalaxy(web.Settings.Galaxy! with { Spin = 0 }),Is.True);
             Assert.That(Sample(50).AsSpan().SequenceEqual(before),Is.True);
             Assert.That(Sample(52).AsSpan().SequenceEqual(first),Is.False);
+        }
+        finally { SDL.SDL3.SDL_Quit(); }
+    }
+
+    [TestCase(0)]
+    [TestCase(9)]
+    [NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public unsafe void GpuGalaxyFirstImpulseMatchesCpuAndConservesMomentum(int spinSteps)
+    {
+        Renderer.Check(SDL.SDL3.SDL_Init(SDL.SDL_InitFlags.SDL_INIT_VIDEO));
+        try
+        {
+            var o = Request("--rotation-source","halo","--steps-to-one","256","--birth-step","50",
+                "--spin-steps",spinSteps.ToString(),"--n","262144","--layout","lattice",
+                "--size","320x180","--refine","off","--backend",
+                Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto").Options;
+            using var renderer = new Renderer(null,o,offline:true);
+            using var web = renderer.CreateWeb(o.Web!);
+            var settings = web.Settings;
+            var g = settings.Galaxy!;
+            int n = settings.Count;
+            web.AdvanceTo(50);
+            var state = new Vector4[2*n];
+            web.ReadPositions(state.AsSpan(0,n));
+            web.ReadVelocities(state.AsSpan(n));
+            var reference = state.ToArray();
+            Halo.SpinHalo(settings,web.HaloPosition!.Value*settings.Mesh,reference);
+            // Cancel gravity by repeating the same first drift with zero spin.
+            Vector4[] FirstDrift()
+            {
+                web.AdvanceGalaxy(50 + web.Tick,default);
+                var v = new Vector4[n];
+                web.ReadVelocities(v);
+                return v;
+            }
+            float scale = g.SpinProgress(50 + web.Tick,256) * MathF.Exp((float)(-.5*settings.StepSize*web.Tick));
+            var actual = FirstDrift();
+            web.ChangeGalaxy(g with { Spin = 0 });
+            web.AdvanceTo(50);
+            var control = FirstDrift();
+            double error = 0, power = 0, total = 0;
+            Vector4 net = default;
+            for (int i = 0; i < n; i++)
+            {
+                var expected = (reference[n+i] - state[n+i])*scale;
+                var delta = actual[i] - control[i];
+                error += (delta - expected).LengthSquared();
+                power += expected.LengthSquared();
+                net += delta;
+                total += delta.Length();
+            }
+            TestContext.WriteLine($"Relative RMS {Math.Sqrt(error/power):G4}, net fraction {net.Length()/total:G4}");
+            Assert.That(power, Is.Positive);
+            Assert.That(Math.Sqrt(error/power), Is.LessThan(.001));
+            Assert.That(net.Length()/total, Is.LessThan(.0001));
         }
         finally { SDL.SDL3.SDL_Quit(); }
     }
@@ -328,6 +407,10 @@ public class GalaxyTests
             Assert.That(web.DiskActive,Is.False);
             Frame(50);
             Assert.That(web.DiskActive,Is.True);
+            Assert.That(web.ActiveTracers, Is.Zero);
+            Frame(52.25);
+            // With six ticks per step, 52.25 is between two drifts.
+            Assert.That(web.ActiveTracers, Is.EqualTo(refine ? 4096 : 4323));
             Frame(53.125);
             Assert.That(Frame(54.375).SequenceEqual(reference),Is.True);
             Assert.That(web.HaloPosition,Is.EqualTo(center));
@@ -341,6 +424,8 @@ public class GalaxyTests
             web.ReadPositions(replay);
             Assert.That(replay.AsSpan().SequenceEqual(state), Is.True,
                 "Changing tracer spin must leave the massive particles untouched.");
+            Frame(54.5);
+            Assert.That(web.ActiveTracers, Is.EqualTo(8192));
         }
         finally { SDL.SDL3.SDL_Quit(); }
     }

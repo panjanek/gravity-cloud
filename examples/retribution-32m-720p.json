@@ -22,6 +22,7 @@
       "tilt": 14,
       "azimuth": 55,
       "spin": 1,
+      "spinSteps": 9,
       "refine": true,
       "follow": true
     }
@@ -753,7 +754,7 @@
     ]
   },
   "output": {
-    "directory": "renders/retribution-32m-adaptive-720p",
+    "directory": "renders/retribution-32m-spinup-720p",
     "resume": true
   }
 }

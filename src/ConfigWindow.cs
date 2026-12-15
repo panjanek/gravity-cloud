@@ -12,7 +12,7 @@ enum Control
     Speed, Dt, Color, Size, Exposure, Compute, Mode, Quality, Theta,
     Restart, Contrast, Progress, Slice, Depth, Layout, Resolution, AtOne, Mesh, SliceMode, Field, Radius,
     ShellRadius, ShellThickness, FilamentEmphasis, GalaxyTab, Halo, Refine, Track, SeekDisk, Birth,
-    DiskRadius, DiskThickness, DiskTilt, DiskAzimuth, Spin, WebLight, DiskLight, RotationSource,
+    DiskRadius, DiskThickness, DiskTilt, DiskAzimuth, Spin, SpinSteps, WebLight, DiskLight, RotationSource,
     Appearance, Palette, Sharpness, Glow, TemporalSmoothing, ResetStyle
 }
 
@@ -34,9 +34,9 @@ unsafe sealed partial class ConfigWindow : IDisposable
             or Control.ShellRadius or Control.ShellThickness or Control.FilamentEmphasis
             or Control.Sharpness or Control.Glow or Control.TemporalSmoothing
             or Control.Birth or Control.DiskRadius or Control.DiskThickness or Control.DiskTilt
-            or Control.DiskAzimuth or Control.Spin or Control.WebLight or Control.DiskLight;
+            or Control.DiskAzimuth or Control.Spin or Control.SpinSteps or Control.WebLight or Control.DiskLight;
         public bool OnRelease => Id is Control.Contrast or Control.Progress or Control.Birth or Control.DiskRadius
-            or Control.DiskThickness or Control.DiskTilt or Control.DiskAzimuth or Control.Spin;
+            or Control.DiskThickness or Control.DiskTilt or Control.DiskAzimuth or Control.Spin or Control.SpinSteps;
     }
 
     readonly List<Target> targets = [];
@@ -106,7 +106,7 @@ unsafe sealed partial class ConfigWindow : IDisposable
     public void GlassProgress(int? percent)
     {
         SDL_SetWindowTitle(window, percent == null ? "Gravity Cloud Controls" : $"Preparing glass · {percent}%");
-        // A 32M glass can take tens of seconds. Pump native window messages
+        // A large glass can take a minute or more. Pump native window messages
         // between GPU submissions and leave input queued for the viewer.
         SDL_PumpEvents();
     }

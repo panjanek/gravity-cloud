@@ -42,6 +42,7 @@ cbuffer Uniforms : register(b0, space2) {
 };
 // Even if all particles land in one cell, mass stays below 2^32.
 uint massUnits() {
+    if (count > 32000000) return 64;
     if (count > 16000000) return 128;
     if (count > 8000000) return 256;
     return count >= 4194304 ? 512 : 1024;
@@ -220,7 +221,8 @@ void gradient(uint2 id:SV_DispatchThreadID){
 [numthreads(128,1,1)]
 void advance(uint2 id:SV_DispatchThreadID){
     uint i = particleIndex(id);
-    if(i>=count)return;
+    // axis is zero for matter, or the active prefix for a tracer disk.
+    if(i>=count || (axis!=0 && i>=axis))return;
     float3 x=particles[i].xyz;
 #ifdef LOCAL
     float3 d=x-meshOffset.xyz;
@@ -258,7 +260,7 @@ void advance(uint2 id:SV_DispatchThreadID){
 [numthreads(128,1,1)]
 void project(uint2 id : SV_DispatchThreadID) {
     uint i = particleIndex(id);
-    if (i >= count) return;
+    if (i >= count || (axis != 0 && i >= uint(decay))) return;
     float glow = 1;
     if (shell.w > 0) {
         float rho = particles[i].w;
@@ -305,6 +307,7 @@ void project(uint2 id : SV_DispatchThreadID) {
         }
         delta += layer.xyz;
         weightZ *= layer.w;
+        if (axis != 0) weightZ *= particles[i].w;
         float2 xy = float2(dot(delta, right.xyz), dot(delta, down.xyz))
                   + 0.5 * float2(width, height) - 0.5;
         if (any(xy <= -1) || any(xy >= float2(width, height))) continue;
@@ -466,7 +469,13 @@ void shade(uint2 group : SV_GroupID, uint2 t : SV_GroupThreadID) {
     float x = intensity*(354.0/384.0);
     float3 rgb = style.x == 4 ? violet(x) : lerp(ice(x),fire(x),warm);
     rgb += float3(.067,.061,.081)*grain + float3(.013,.016,.032)*min(2,l.w)*2*style.z;
-    if (sampling.w > 0) rgb += float3(1,.82,.59)*log2(1+broad.w*normal.w);
+    if (sampling.w > 0) {
+        // Raw log light can be many times display white. Tone-map the
+        // tracer layer on the same scale as the web and screen it over
+        // the halo, with zero contribution wherever the disk is empty.
+        float3 stars = fire(log2(1+broad.w*normal.w)) - fire(0);
+        rgb += max(0,stars)*(1-saturate(rgb));
+    }
     writePixel(xy,rgb);
 }
 #else

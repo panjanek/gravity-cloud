@@ -14,7 +14,7 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
           --camera static|orbit|zoom|fly-through  Or set camera.keyframes in JSON
           --interpolation smooth|linear --orbit-degrees N  Constant yaw over the whole movie
         Cosmic Web
-          --n up to 32000000 (16M and 32M require glass)
+          --n up to 64000000 (above 8M requires glass)
           --palette adaptive|classic|density|velocity|violet (default adaptive)
           --sharpness 0.5 --glow 0.5 --temporal-smoothing 0   Range 0 to 1
           --start-scale 0.32 --end-scale 1.10 --progression linear|logarithmic
@@ -28,7 +28,8 @@ sealed record RenderRequest(RenderConfig Config, Options Options, bool DryRun,
           --tracers 196608 --refine on|off --follow on|off
           --anchor X,Y,Z    Optional halo search center in box widths
           --disk-radius 5.2 --disk-thickness 0.045 --disk-tilt 14 --disk-azimuth 55
-          --disk-spin 1 --disk-light 1 --web-light 0.035
+          --disk-spin 1 --spin-steps 9 (0–96 reference steps, 0 for instant)
+          --disk-light 1 --web-light 0.035
         Isolated cloud
           --start-time 0 --end-time 2 --preset warm|rotating|cold
           --solver tree|direct --compute cpu|gpu --dt N --epsilon N --theta N --workers N

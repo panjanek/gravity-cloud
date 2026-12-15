@@ -1,6 +1,6 @@
 # From glass to a rotating galaxy
 
-Galaxy is a [Cosmic Web](cosmic-web.md) run with one tracked halo and optional finer gravity around it. In **Halo** mode a one-time velocity change spins the original matter. In **Tracers** mode a separate rotating disk responds to the live gravitational field. Both are visualization experiments with assigned angular momentum. The simulator has no gas cooling or star formation.
+Galaxy is a [Cosmic Web](cosmic-web.md) run with one tracked halo and optional finer gravity around it. In **Halo** mode a series of small velocity changes spins the original matter. In **Tracers** mode a separate rotating disk responds to the live gravitational field. Both are visualization experiments with assigned angular momentum. The simulator has no gas cooling or star formation.
 
 ![The rotating clump in the movie](galaxy.png)
 
@@ -14,8 +14,8 @@ Press **5** for Galaxy or **4** for Cosmic Web. Switching modes starts a new run
 
 - **Jump to spin** simulates ahead and pauses shortly after rotation starts. It can take a minute or more at eight million particles. The expansion slider shows the seek target and marks the spin step in gold. Scrubbing back replays from the seed.
 - In **Halo & camera**, choose one of four density peaks, a spin step and standard or finer gravity. **Track halo** centers the target and zooms in. Drag to orbit, pan with the right mouse button and zoom with the wheel. **Home** resets your manual adjustments. **Free** removes the automatic framing.
-- In **Rotation**, choose **Halo** or **Tracers**. Change the radius, tilt, azimuth and rotation speed. Negative rotation reverses the spin. Changing the source restarts the simulation. Editing the spin after it has started rewinds the simulation. Click **Jump to spin** to compare.
-- In **Tracers**, adjust **Web light** and **Disk light** during playback or while paused. Turn disk light down to zero to inspect the surrounding matter. Press **E** to export the scene and camera for the [CLI](rendering.md).
+- In **Rotation**, choose **Halo** or **Tracers**. Change the radius, tilt, azimuth and rotation speed. Negative rotation reverses the spin. **Spin-up** sets the duration of the change in reference steps for either source. Changing the source restarts the simulation. Editing the spin after it has started rewinds the simulation. Click **Jump to spin** to compare.
+- For **Tracers**, open **Halo & camera** to adjust **Web light** and **Disk light** during playback or while paused. Turn disk light down to zero to inspect the surrounding matter. Press **E** to export the scene and camera for the [CLI](rendering.md).
 
 For the same encounter and halo rotation as the movie, launch with the settings below. The movie also animates camera orientation, zoom, exposure and playback speed.
 
@@ -45,13 +45,15 @@ The [movie configuration](../examples/galaxy.json) runs one simulation from step
 
 **Local forces.** The parent mesh continues to evolve the entire web. The GPU solves the same tapered neighborhood on 32³ and 128³ grids and adds the difference between their forces to the parent force. This reduces double counting and provides four times the spatial resolution near the core. The correction grows over 52 steps at the default integration resolution. From selection onward the solver takes six smaller ticks per step with refinement, or three without it, at that resolution. Refinement and smaller time steps can change the web's subsequent trajectory.
 
-**Halo rotation.** The solver estimates a circular frequency from the enclosed mass and softened radius. It steers velocities toward tangential flow and a smaller settling motion toward the selected plane. At spin 1 the change has 97% strength over the inner half of the radius and tapers smoothly to zero at the outer edge. It subtracts the net velocity change with the same taper to conserve total linear momentum. This intervention changes energy and angular momentum and affects the subsequent gravitational field. Spin 0 skips the change. To see the effect with the same camera and refinement, render the example with `--disk-spin 0 --out renders/halo-control`.
+**Spin-up timing.** The default nine steps at 512 resolution take about four seconds in the Retribution movie, from 1:18.65 to 1:22.64. The simulator uses a cubic ease with zero slope at both ends. Playback rate and movie retiming determine the duration on screen. Changing the integration resolution preserves the same expansion interval. Set `--spin-steps 0` for an instantaneous change.
 
-**Optional tracer disk.** The full particle state supplies a refined center, a bulk velocity and an enclosed mass profile. Tracers start in a truncated exponential disk with Gaussian thickness, tangential velocities estimated from the enclosed mass, and a small random velocity dispersion. A ten-step fade at default resolution brings up their separate light channel. Tracers feel the same gravity as the matter particles and never deposit mass. The initial disk is an assumption. Its arms develop through orbital motion in the simulated field. They are transient and vary with the halo, orientation and time of insertion.
+**Halo rotation.** The [GPU rotation pass](../src/Shaders/web.rotation.comp.hlsl) reuses the mesh scratch buffer to measure a 1,025-bin radial profile and the core velocity at each substep during spin-up. The solver estimates a circular frequency from the enclosed mass and softened radius. It steers velocities toward tangential flow and a smaller settling motion toward the selected plane. At spin 1 the nominal total blend is 97% over the inner half of the radius and tapers smoothly to zero at the outer edge. Each substep applies the new fraction of the blend relative to the fraction still available. The solver removes the net kick with the same weights on every substep to conserve linear momentum. This intervention changes energy and angular momentum and affects the subsequent gravitational field. Spin 0 skips the change. To see the effect with the same camera and refinement, render the example with `--disk-spin 0 --out renders/halo-control`.
+
+**Optional tracer disk.** At the tracked center the CPU reads back only the GPU mass profile and bulk velocity (4,128 bytes). Tracers start in a truncated exponential disk with Gaussian thickness, tangential velocities estimated from the enclosed mass, and a small random velocity dispersion. The solver activates progressively more of the randomized disk over the spin-up interval. Each new group starts around the current center. Inactive tracers receive no force and emit no light. Light tapers off near the initial disk edge. Each tracer keeps its own brightness as it moves so arms can still extend beyond that edge. Adaptive maps tracer light through the warm palette and preserves detail in bright cores. Tracers feel the same gravity as the matter particles and never deposit mass. The initial disk is an assumption. Its arms develop through orbital motion in the simulated field. They are transient and vary with the halo, orientation and time of insertion.
 
 ## CLI and JSON controls
 
-Set `simulation.mode` to `"galaxy"` and place the fields below in `simulation.galaxy`. The usual web initialization controls apply. Use Shell or Volume. The default resolution is 512 steps to scale factor one. The default spin step and the interval between selection and rotation scale with that resolution. An explicit `birthStep` is absolute. New standalone runs use Halo. Choose `rotationSource` explicitly in JSON. Existing galaxy objects without this field retain the original tracer behavior. In fresh CLI runs, tracer-specific options (`--tracers`, `--disk-thickness`, `--web-light`, `--disk-light`) also select Tracers unless you specify a source.
+Set `simulation.mode` to `"galaxy"` and place the fields below in `simulation.galaxy`. The usual web initialization controls apply. Use Shell or Volume. The default resolution is 512 steps to scale factor one. The default spin step and the interval between selection and rotation scale with that resolution. An explicit `birthStep` is absolute. New standalone runs use Halo. Choose `rotationSource` explicitly in JSON. Existing galaxy objects without this field still select tracers. Omitting `spinSteps` uses the new gradual transition for both sources. In fresh CLI runs, tracer-specific options (`--tracers`, `--disk-thickness`, `--web-light`, `--disk-light`) also select Tracers unless you specify a source.
 
 | JSON field | CLI | Default | Meaning |
 |---|---|---|---|
@@ -67,7 +69,8 @@ Set `simulation.mode` to `"galaxy"` and place the fields below in `simulation.ga
 | `tilt` | `--disk-tilt` | 14 | Degrees from the positive Z axis, 0–180 |
 | `azimuth` | `--disk-azimuth` | 55 | Degrees around Z, −360 to 360 |
 | `spin` | `--disk-spin` | 1 | Tangential speed multiplier, −2 to 2 |
-| `webLight` | `--web-light` | 0.035 | Web brightness multiplier after disk fade, 0–1 |
+| `spinSteps` | `--spin-steps` | 9 | Spin-up or tracer activation duration in 512-resolution steps, 0 to 96 |
+| `webLight` | `--web-light` | 0.035 | Web brightness multiplier once all tracers are active, 0–1 |
 | `diskLight` | `--disk-light` | 1 | Independent disk brightness, 0–5 |
 
 Tracer count, thickness and both light gains apply only to Tracers. Radius and thickness use units of 1/128 of the box width on both parent meshes. Use `on` or `off` for CLI toggles and JSON booleans in a file.

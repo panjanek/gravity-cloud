@@ -26,50 +26,68 @@ kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RW
 {
     do
     {
-        uint _60 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
-        if (_60 >= Uniforms.count)
+        uint _63 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        bool _76;
+        if (_63 < Uniforms.count)
+        {
+            bool _75;
+            if (Uniforms.axis != 0u)
+            {
+                _75 = _63 >= Uniforms.axis;
+            }
+            else
+            {
+                _75 = false;
+            }
+            _76 = _75;
+        }
+        else
+        {
+            _76 = true;
+        }
+        if (_76)
         {
             break;
         }
-        float3 _72 = particles._m0[_60].xyz - Uniforms.meshOffset.xyz;
-        float _82 = 1.0 - smoothstep(9.0, 13.80000019073486328125, length(_72 - (rint(_72 / float3(Uniforms.decay)) * Uniforms.decay)));
-        if (_82 == 0.0)
+        float3 _85 = particles._m0[_63].xyz - Uniforms.meshOffset.xyz;
+        float _95 = 1.0 - smoothstep(9.0, 13.80000019073486328125, length(_85 - (rint(_85 / float3(Uniforms.decay)) * Uniforms.decay)));
+        if (_95 == 0.0)
         {
             break;
         }
-        float3 _88 = particles._m0[_60].xyz * Uniforms.dt;
-        uint3 _90 = uint3(floor(_88));
-        float3 _91 = fract(_88);
-        uint3 _92 = _90 & uint3(31u);
-        uint _99 = _92.x + (32u * (_92.y + (32u * _92.z)));
-        float3 _111 = float3(1.0) - _91;
-        float _112 = _111.x;
-        float _113 = _111.y;
-        float _114 = _112 * _113;
-        float _115 = _111.z;
-        uint3 _119 = (_90 + uint3(1u, 0u, 0u)) & uint3(31u);
-        uint _126 = _119.x + (32u * (_119.y + (32u * _119.z)));
-        float _138 = _91.x;
-        float _139 = _138 * _113;
-        uint3 _144 = (_90 + uint3(0u, 1u, 0u)) & uint3(31u);
-        uint _151 = _144.x + (32u * (_144.y + (32u * _144.z)));
-        float _163 = _91.y;
-        float _164 = _112 * _163;
-        uint3 _169 = (_90 + uint3(1u, 1u, 0u)) & uint3(31u);
-        uint _176 = _169.x + (32u * (_169.y + (32u * _169.z)));
-        float _188 = _138 * _163;
-        uint3 _193 = (_90 + uint3(0u, 0u, 1u)) & uint3(31u);
-        uint _200 = _193.x + (32u * (_193.y + (32u * _193.z)));
-        float _212 = _91.z;
-        uint3 _217 = (_90 + uint3(1u, 0u, 1u)) & uint3(31u);
-        uint _224 = _217.x + (32u * (_217.y + (32u * _217.z)));
-        float3 _238 = (((((as_type<float3>(uint3(field._m0[65536u + _99], field._m0[98304u + _99], field._m0[131072u + _99])) * (_114 * _115)) + (as_type<float3>(uint3(field._m0[65536u + _126], field._m0[98304u + _126], field._m0[131072u + _126])) * (_139 * _115))) + (as_type<float3>(uint3(field._m0[65536u + _151], field._m0[98304u + _151], field._m0[131072u + _151])) * (_164 * _115))) + (as_type<float3>(uint3(field._m0[65536u + _176], field._m0[98304u + _176], field._m0[131072u + _176])) * (_188 * _115))) + (as_type<float3>(uint3(field._m0[65536u + _200], field._m0[98304u + _200], field._m0[131072u + _200])) * (_114 * _212))) + (as_type<float3>(uint3(field._m0[65536u + _224], field._m0[98304u + _224], field._m0[131072u + _224])) * (_139 * _212));
-        uint3 _240 = (_90 + uint3(0u, 1u, 1u)) & uint3(31u);
-        uint _247 = _240.x + (32u * (_240.y + (32u * _240.z)));
-        uint3 _263 = (_90 + uint3(1u)) & uint3(31u);
-        uint _270 = _263.x + (32u * (_263.y + (32u * _263.z)));
-        uint _285 = Uniforms.count + _60;
-        particles._m0[_285] = float4(particles._m0[_285].xyz + (((_238 + (as_type<float3>(uint3(field._m0[65536u + _247], field._m0[98304u + _247], field._m0[131072u + _247])) * (_164 * _212))) + (as_type<float3>(uint3(field._m0[65536u + _270], field._m0[98304u + _270], field._m0[131072u + _270])) * (_188 * _212))) * (_82 * Uniforms.meshOffset.w)), 0.0);
+        float3 _101 = particles._m0[_63].xyz * Uniforms.dt;
+        uint3 _103 = uint3(floor(_101));
+        float3 _104 = fract(_101);
+        uint3 _105 = _103 & uint3(31u);
+        uint _112 = _105.x + (32u * (_105.y + (32u * _105.z)));
+        float3 _124 = float3(1.0) - _104;
+        float _125 = _124.x;
+        float _126 = _124.y;
+        float _127 = _125 * _126;
+        float _128 = _124.z;
+        uint3 _132 = (_103 + uint3(1u, 0u, 0u)) & uint3(31u);
+        uint _139 = _132.x + (32u * (_132.y + (32u * _132.z)));
+        float _151 = _104.x;
+        float _152 = _151 * _126;
+        uint3 _157 = (_103 + uint3(0u, 1u, 0u)) & uint3(31u);
+        uint _164 = _157.x + (32u * (_157.y + (32u * _157.z)));
+        float _176 = _104.y;
+        float _177 = _125 * _176;
+        uint3 _182 = (_103 + uint3(1u, 1u, 0u)) & uint3(31u);
+        uint _189 = _182.x + (32u * (_182.y + (32u * _182.z)));
+        float _201 = _151 * _176;
+        uint3 _206 = (_103 + uint3(0u, 0u, 1u)) & uint3(31u);
+        uint _213 = _206.x + (32u * (_206.y + (32u * _206.z)));
+        float _225 = _104.z;
+        uint3 _230 = (_103 + uint3(1u, 0u, 1u)) & uint3(31u);
+        uint _237 = _230.x + (32u * (_230.y + (32u * _230.z)));
+        float3 _251 = (((((as_type<float3>(uint3(field._m0[65536u + _112], field._m0[98304u + _112], field._m0[131072u + _112])) * (_127 * _128)) + (as_type<float3>(uint3(field._m0[65536u + _139], field._m0[98304u + _139], field._m0[131072u + _139])) * (_152 * _128))) + (as_type<float3>(uint3(field._m0[65536u + _164], field._m0[98304u + _164], field._m0[131072u + _164])) * (_177 * _128))) + (as_type<float3>(uint3(field._m0[65536u + _189], field._m0[98304u + _189], field._m0[131072u + _189])) * (_201 * _128))) + (as_type<float3>(uint3(field._m0[65536u + _213], field._m0[98304u + _213], field._m0[131072u + _213])) * (_127 * _225))) + (as_type<float3>(uint3(field._m0[65536u + _237], field._m0[98304u + _237], field._m0[131072u + _237])) * (_152 * _225));
+        uint3 _253 = (_103 + uint3(0u, 1u, 1u)) & uint3(31u);
+        uint _260 = _253.x + (32u * (_253.y + (32u * _253.z)));
+        uint3 _276 = (_103 + uint3(1u)) & uint3(31u);
+        uint _283 = _276.x + (32u * (_276.y + (32u * _276.z)));
+        uint _298 = Uniforms.count + _63;
+        particles._m0[_298] = float4(particles._m0[_298].xyz + (((_251 + (as_type<float3>(uint3(field._m0[65536u + _260], field._m0[98304u + _260], field._m0[131072u + _260])) * (_177 * _225))) + (as_type<float3>(uint3(field._m0[65536u + _283], field._m0[98304u + _283], field._m0[131072u + _283])) * (_201 * _225))) * (_95 * Uniforms.meshOffset.w)), 0.0);
         break;
     } while(false);
 }

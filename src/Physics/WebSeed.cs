@@ -12,8 +12,9 @@ sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.Def
     public static readonly int[] Meshes = [128, 256];
     public static readonly int[] Fields = [64, 128, 256];
     public static readonly int[] LatticeCounts = [262144, 1000000, 2097152, 4096000, 8000000];
-    public static readonly int[] Counts = [.. LatticeCounts, 16_000_000, 32_000_000];
+    public static readonly int[] Counts = [.. LatticeCounts, 16_000_000, 32_000_000, 64_000_000];
     public static readonly int[] Resolutions = [256, 512, 1024, 2048];
+    public int UploadCount => Count > 8_000_000 ? 500_000 : Count;
 
     // Resolution counts steps from a = 1/40 to a = 1, independent of when playback stops.
     public double StepSize => Math.Log(40) / Resolution;
@@ -169,15 +170,29 @@ static class WebSeed
 
     // Keep neighboring particles close in memory for coherent GPU gathers.
     // Bins only affect ordering. Coordinates stay continuous and periodic.
-    internal static Vector3[] OrderGlass(ReadOnlySpan<Vector4> points)
+    internal delegate void ReadBlock(int offset, Span<Vector4> points);
+    internal static Vector3[] OrderGlass(int count, Vector4[] scratch, ReadBlock read)
     {
         const int bins = 32, width = WebSettings.GlassMesh / bins;
         static int Bin(Vector4 p) => (int)p.X / width + bins * ((int)p.Y / width + bins * ((int)p.Z / width));
         int[] offsets = new int[bins * bins * bins + 1];
-        foreach (var p in points) offsets[Bin(p) + 1]++;
-        for (int i = 1; i < offsets.Length; i++) offsets[i] += offsets[i - 1];
-        var sorted = new Vector3[points.Length];
-        foreach (var p in points) sorted[offsets[Bin(p)]++] = new Vector3(p.X, p.Y, p.Z) / WebSettings.GlassMesh;
+        // Two sequential scans avoid a second full copy of the positions.
+        // When the whole glass fits, reuse the first download for both passes.
+        var sorted = new Vector3[count];
+        for (int pass = 0; pass < 2; pass++)
+        {
+            if (pass == 1)
+                for (int i = 1; i < offsets.Length; i++) offsets[i] += offsets[i - 1];
+            for (int first = 0; first < count; first += scratch.Length)
+            {
+                var block = scratch.AsSpan(0, Math.Min(count - first, scratch.Length));
+                if (pass == 0 || count > scratch.Length) read(first, block);
+                if (pass == 0)
+                    foreach (var p in block) offsets[Bin(p) + 1]++;
+                else
+                    foreach (var p in block) sorted[offsets[Bin(p)]++] = p.AsVector3() / WebSettings.GlassMesh;
+            }
+        }
         return sorted;
     }
 
@@ -185,21 +200,28 @@ static class WebSeed
     // staggered half a log-step behind the Zel'dovich displacements.
     public static Vector4[] Bodies(WebSettings settings, Vector3[]? glass = null)
     {
+        var bodies = new Vector4[2 * settings.Count];
+        Fill(settings, glass, Field(settings.Contrast, settings.Seed, settings.Field), 0, bodies);
+        return bodies;
+    }
+
+    internal static void Fill(WebSettings settings, Vector3[]? glass, Vector3[] field, int first, Vector4[] bodies)
+    {
         int n = settings.Count, side = (int)Math.Round(Math.Cbrt(n));
         if (settings.Glass ? glass?.Length != n : glass != null || side * side * side != n)
             throw new ArgumentException("Initial particle layout does not match the web settings.");
         int size = settings.Field;
-        var field = Field(settings.Contrast, settings.Seed, size);
-        var bodies = new Vector4[2 * n];
+        int stride = bodies.Length / 2;
+        int length = Math.Min(n - first, stride);
         int mesh = settings.Mesh;
         float velocityScale = mesh * (float)Math.Exp(-settings.StepSize / 2);
-        // Glass counts need not be perfect cubes. Include the last partial plane.
-        int plane = side * side;
-        Parallel.For(0, (n + plane - 1) / plane, layer =>
+        const int block = 8192;
+        Parallel.For(0, (length + block - 1) / block, row =>
         {
-            for (int i = layer * plane; i < Math.Min(n, (layer + 1) * plane); i++)
+            for (int j = row * block; j < Math.Min(length, (row + 1) * block); j++)
             {
-                var q = glass?[i] ?? new Vector3(i % side + 0.5f, (i / side) % side + 0.5f, layer + 0.5f) / side;
+                int i = first + j;
+                var q = glass?[i] ?? new Vector3(i % side + 0.5f, (i / side) % side + 0.5f, i / (side * side) + 0.5f) / side;
                 Vector3 a = q * size;
                 int x = (int)a.X, y = (int)a.Y, z = (int)a.Z;
                 Vector3 Plane(int k) => Vector3.Lerp(
@@ -208,10 +230,9 @@ static class WebSeed
                 var displacement = Vector3.Lerp(Plane(z), Plane(z + 1), a.Z - z);
                 var pos = q + displacement;
                 pos -= new Vector3(MathF.Floor(pos.X), MathF.Floor(pos.Y), MathF.Floor(pos.Z));
-                bodies[i] = new Vector4(pos * mesh, 1);
-                bodies[n + i] = new Vector4(displacement * velocityScale, 0);
+                bodies[j] = new Vector4(pos * mesh, 1);
+                bodies[stride + j] = new Vector4(displacement * velocityScale, 0);
             }
         });
-        return bodies;
     }
 }

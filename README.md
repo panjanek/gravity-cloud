@@ -81,7 +81,7 @@ Color, apparent particle size and exposure affect only rendering. The camera rem
 
 ### Galaxy
 
-Press **5** and let the web form, or choose **Jump to spin** to seek ahead and pause. **Halo & camera** selects the target, local gravity resolution and tracking. **Rotation** adjusts the radius, axis and spin.
+Press **5** and let the web form, or choose **Jump to spin** to seek ahead and pause. **Halo & camera** selects the target, local gravity resolution and tracking. **Rotation** adjusts the radius, axis, spin and time to reach full rotation.
 
 **Halo** assigns rotation to the existing clump once and then lets it evolve under gravity. **Tracers** adds a luminous, massless disk and leaves the original velocities alone. See [how Galaxy works](docs/galaxy.md) and the [88-second movie configuration](examples/galaxy.json).
 
@@ -89,9 +89,9 @@ Press **5** and let the web form, or choose **Jump to spin** to seek ahead and p
 
 ### Cosmic Web
 
-Choose 262,144, 1,000,000, 2,097,152, 4,096,000 or **8,000,000 particles** (default). Glass also supports **16,000,000 and 32,000,000** in both Web and Galaxy. Choose a new seed with the shuffle button. Changing seed, count, initial field, contrast, layout, mesh or integration resolution restarts the simulation. Preparing the first 32M glass took about 32 seconds on the Intel Arc 140T.
+Choose 262,144, 1,000,000, 2,097,152, 4,096,000 or **8,000,000 particles** (default). Glass also supports **16,000,000, 32,000,000 and 64,000,000** in both Web and Galaxy. Choose a new seed with the shuffle button. Changing seed, count, initial field, contrast, layout, mesh or integration resolution restarts the simulation. At 64M, the particle buffer alone takes 1.91 GiB. Allow additional memory for the sorted glass, mesh, output and graphics driver.
 
-Open **Style** to adjust the [palette and filters](docs/rendering.md#web-and-galaxy-appearance) while running or paused. **C** cycles palettes. **Movie defaults** selects Adaptive with 50% sharpness, 50% diffuse glow and frame blending off. Classic is the live default. **E** exports the chosen look for offline rendering. Try the [32M Retribution movie](examples/retribution-32m-720p.json) for a 159-second flight from glass to a rotating halo.
+Open **Style** to adjust the [palette and filters](docs/rendering.md#web-and-galaxy-appearance) while running or paused. **C** cycles palettes. **Movie defaults** selects Adaptive with 50% sharpness, 50% diffuse glow and frame blending off. Classic is the live default. **E** exports the chosen look for offline rendering. The [32M example](examples/retribution-32m-720p.json) and [64M Retribution movie](docs/rendering.md#render-the-64m-retribution-movie) follow the same 159-second flight from glass to a rotating halo.
 
 - **Glass** is the default starting layout. The GPU relaxes a random sample once per particle count per session. **Lattice** restores the original regular layout for comparison. Both receive the same seeded displacement field.
 - **Initial field** sets the resolution of the starting density fluctuations. The default **64³** favors broad filaments. Try 128³ for more branches or 256³ for many small knots. The seed keeps the phases of shared waves aligned. Increasing **Initial contrast** (default 0.060) makes structures form sooner.

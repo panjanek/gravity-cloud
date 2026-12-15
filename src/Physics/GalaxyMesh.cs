@@ -15,6 +15,8 @@ unsafe sealed partial class WebMesh
     int substeps = 1, fraction;
     long lastTrack;
     Vector3 center, previousCenter;
+    Vector3 diskOrigin;
+    internal uint ActiveTracers { get; private set; }
     readonly HaloCameraTrack cameraTrack = new();
     GalaxySettings Galaxy => Settings.Galaxy!;
     int Selection => Galaxy.SelectAt(Settings.Resolution);
@@ -43,13 +45,13 @@ unsafe sealed partial class WebMesh
         return reset;
     }
 
-    void PrepareGalaxy(SDL_GPUShaderFormat format)
+    void PrepareGalaxy()
     {
         Galaxy.Validate(Settings.Resolution);
         if (Galaxy.Refine)
         {
-            SetMesh(32, format, coarsePatch);
-            SetMesh(128, format, finePatch);
+            SetMesh(32, coarsePatch);
+            SetMesh(128, finePatch);
         }
         if (!Galaxy.RotateHalo) disk = Buffer((uint)Galaxy.Tracers * 32);
         samples = new Vector4[SampleCount];
@@ -61,6 +63,7 @@ unsafe sealed partial class WebMesh
     void ResetGalaxy()
     {
         tracking = rotationActive = false;
+        ActiveTracers = 0;
         fraction = 0;
         substeps = 1;
     }
@@ -101,21 +104,65 @@ unsafe sealed partial class WebMesh
         lastTrack = Step;
     }
 
-    void StartRotation()
+    // The rotation shader shares the mesh scratch space before the first
+    // gravity solve. Only tracer seeding needs a small profile back on the CPU.
+    void Rotate(SDL_GPUCommandBuffer* cmd, float from, float to)
     {
-        var state = new Vector4[2*Count];
-        Download(particles, state);
-        center = Halo.Locate(state.AsSpan(0, Settings.Count), center, Settings.Mesh);
-        if (Galaxy.RotateHalo)
+        float spin = Galaxy.Spin;
+        Parameters p = new()
         {
-            Halo.SpinHalo(Settings, center, state);
-            UploadRotation(particles, Count * 16, state.AsSpan(Settings.Count));
+            Count = Count, Dt = M, Decay = .97f * Math.Min(1, Math.Abs(spin)),
+            Center = new(center, Galaxy.DiskRadius * (M / 128f)),
+            Right = new(Galaxy.Normal, MathF.CopySign(Math.Max(1, Math.Abs(spin)), spin)),
+            Down = new(1.5f * Cells / (4 * MathF.PI * Count), Galaxy.Refine ? .25f : 1, from, to)
+        };
+        Dispatch(cmd, Kernel.ClearGrid, 8);
+        // Count and scan radial bins, apply a partial impulse, reduce its
+        // net momentum, then remove that translation from the affected bodies.
+        for (uint phase = 0; phase <= (Galaxy.RotateHalo ? 4 : 1); phase++)
+        {
+            p.Axis = phase;
+            Dispatch(cmd, Kernel.Rotation, phase is 1 or 3 ? 1 : (Count + 127) / 128, p);
         }
-        else UploadRotation(disk, 0, Halo.Disk(Settings, center, state));
+    }
+
+    void StartDisk()
+    {
+        var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
+        Rotate(cmd, 0, 0);
+        SubmitAndWait(cmd);
+        Span<Vector4> profile = stackalloc Vector4[258];
+        Download(field, profile);
+        var mass = System.Runtime.InteropServices.MemoryMarshal.Cast<Vector4,int>(profile)[..1025];
+        diskOrigin = center;
+        UploadDisk(Halo.Disk(Settings, center, mass, profile[257].AsVector3()));
         rotationActive = true;
     }
 
-    void UploadRotation(SDL_GPUBuffer* destination, uint offset, ReadOnlySpan<Vector4> seed)
+    void SpinUp(SDL_GPUCommandBuffer* cmd, double step)
+    {
+        float from = Galaxy.SpinProgress(step, Settings.Resolution);
+        float to = Galaxy.SpinProgress(step + Tick, Settings.Resolution);
+        if (to <= from) return;
+        if (Galaxy.RotateHalo)
+        {
+            if (Galaxy.Spin != 0) Rotate(cmd, from, to);
+            return;
+        }
+        // The deterministic random prefix samples all radii from day one.
+        // Inactive tracers remain parked until their first kick and drift.
+        uint next = (uint)Math.Round(to * Galaxy.Tracers);
+        if (next <= ActiveTracers) return;
+        Parameters p = new()
+        {
+            Count = next, Axis = 5, Dt = M, Center = new(center - diskOrigin, 0),
+            Right = new(ActiveTracers, 0, 0, 0)
+        };
+        Dispatch(cmd, Kernel.Rotation, (next - ActiveTracers + 127) / 128, p, bodies: disk);
+        ActiveTracers = next;
+    }
+
+    void UploadDisk(ReadOnlySpan<Vector4> seed)
     {
         var bytes = (uint)seed.Length * 16;
         SDL_GPUTransferBufferCreateInfo info = new()
@@ -132,7 +179,7 @@ unsafe sealed partial class WebMesh
             var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
             var copy = Need(SDL_BeginGPUCopyPass(cmd));
             SDL_GPUTransferBufferLocation src = new() { transfer_buffer = upload };
-            SDL_GPUBufferRegion dst = new() { buffer = destination, offset = offset, size = bytes };
+            SDL_GPUBufferRegion dst = new() { buffer = disk, size = bytes };
             SDL_UploadToGPUBuffer(copy, &src, &dst, false);
             SDL_EndGPUCopyPass(copy);
             SubmitAndWait(cmd);
@@ -149,7 +196,7 @@ unsafe sealed partial class WebMesh
             cancel.ThrowIfCancellationRequested();
             // Preserve the last incoming drift for fractional samples just
             // before birth. Change velocities only ahead of the first new kick.
-            if (Step == Birth && !rotationActive) StartRotation();
+            if (Step == Birth && !rotationActive) rotationActive = true;
             long until = tracking ? lastTrack + TrackInterval : Selection;
             if (tracking && !rotationActive) until = Math.Min(until, Birth);
             long goal = (long)Math.Ceiling(Math.Min(target, until) * substeps - 1e-8);
@@ -166,7 +213,7 @@ unsafe sealed partial class WebMesh
             if (Step == until && fraction == 0)
             {
                 Track();
-                if (Step == Birth && !Galaxy.RotateHalo) StartRotation();
+                if (Step == Birth && !Galaxy.RotateHalo) StartDisk();
             }
         }
         return (float)Math.Max(0, ExactStep - target);
@@ -180,6 +227,7 @@ unsafe sealed partial class WebMesh
     {
         double s = Step + (double)(fraction + index) / substeps;
         p.Decay = s == Selection ? MathF.Exp(-.25f * dt * (substeps + 1)) : decay;
+        if (rotationActive) SpinUp(cmd, s);
         if (!Galaxy.Refine) return;
         float ramp = Ease((s - Selection) * 512 / (52 * Settings.Resolution));
         float kick = ramp * 2 * (1 - p.Decay) / p.Decay;
@@ -219,8 +267,8 @@ unsafe sealed partial class WebMesh
     {
         halo = default;
         float approach = Ease((step - Selection)/(Birth - Selection));
-        float fade = Galaxy.RotateHalo ? 0 : Ease((step - Birth) * 512 / (10 * Settings.Resolution));
-        diskLight = DiskActive ? Galaxy.DiskLight * fade : 0;
+        float fade = Galaxy.RotateHalo ? 0 : Galaxy.SpinProgress(step, Settings.Resolution);
+        diskLight = DiskActive && ActiveTracers > 0 && fade > 0 ? Galaxy.DiskLight : 0;
         exposure *= float.Lerp(1, Galaxy.WebLight, fade);
         if (!Galaxy.Follow) return camera;
         var focus = cameraTrack.Sample((float)((step - lastTrack) / TrackInterval)) / M;
@@ -270,10 +318,15 @@ unsafe sealed partial class WebMesh
         web.DensityScale *= total / shellUnits;
     }
 
-    void ProjectDisk(SDL_GPUCommandBuffer* cmd, Camera camera, float pixels, float light, ref Parameters web)
+    void ProjectDisk(SDL_GPUCommandBuffer* cmd, Camera camera, float pixels, float light, double step, ref Parameters web)
     {
         var p = web;
         p.Count = (uint)Galaxy.Tracers;
+        // A movie frame can fall partway through the most recent drift.
+        // Only show the fraction of this cohort born by the sample time.
+        uint visible = Math.Min(ActiveTracers, (uint)Math.Round(Galaxy.SpinProgress(step, Settings.Resolution) * p.Count));
+        if (visible == 0) return;
+        p.Decay = visible;
         p.Axis = web.Style.X == 0 ? 1u : 3u; // separate from velocity and density
         if (camera.View == WebView.Shell && Galaxy.Follow)
         {
@@ -281,7 +334,7 @@ unsafe sealed partial class WebMesh
             p.Extent = new(.23f, .23f, .23f, -1);
         }
         p.Shell = default;
-        Dispatch(cmd, Kernel.Project, (p.Count+127)/128, p, bodies: disk);
+        Dispatch(cmd, Kernel.Project, (visible+127)/128, p, bodies: disk);
         float scale = pixels / (128*40);
         web.Normal.W = light * scale * scale * (98304f/Galaxy.Tracers) / 1024;
     }

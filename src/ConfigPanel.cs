@@ -322,7 +322,15 @@ partial class ConfigWindow
                 Slider(Control.Spin, 614, "Rotation", $"{spin:0.##}×", new(spin,-2,2,160,true));
             }
             Rule(630);
-            if (g.RotateHalo)
+            if (galaxyTab == 1)
+            {
+                double steps = Edit(Control.SpinSteps, g.SpinSteps);
+                Slider(Control.SpinSteps, 656, "Spin-up", steps == 0 ? "Instant" : $"{steps:0} steps",
+                    new(steps,0,96,96,true));
+                Text(g.RotateHalo ? "Gradually steer the existing halo." : "Add tracers in groups. Lights in Halo & camera.",
+                    24, 686, 14, Muted);
+            }
+            else if (g.RotateHalo)
             {
                 Text("Spin the existing halo", 24, 657, 15, Ink, true);
                 Text("Changes particle velocities. Adds no tracers.", 24, 682, 14, Muted);
@@ -334,9 +342,11 @@ partial class ConfigWindow
             }
             Button(Control.SeekDisk,24,714,138,38,primary:true);
             Text("Jump to spin",93,738,14,Dark,true,SKTextAlign.Center);
+            float progress = g.SpinProgress(s.WebStep, galaxy.Resolution);
             Right(s.WebStep < g.SelectAt(galaxy.Resolution) ? $"Halo search at {g.SelectAt(galaxy.Resolution)}" :
                 s.WebStep <= referenceStep ? $"Spin at step {referenceStep}" :
-                g.RotateHalo ? "Halo spin applied" : $"{g.Tracers:N0} tracers",738,Accent);
+                g.RotateHalo ? (progress < 1 ? $"Spin-up {progress:P0}" : "Halo spin applied") :
+                $"{progress*g.Tracers:N0} tracers",738,Accent);
         }
         else if (s.Web is { } settings)
         {
@@ -437,6 +447,7 @@ partial class ConfigWindow
             Control.DiskRadius or Control.DiskThickness => "In 128³ cells. Editing after spin rewinds.",
             Control.DiskTilt or Control.DiskAzimuth => "Spin axis. Editing after spin rewinds.",
             Control.Spin => "Negative reverses spin. Editing rewinds.",
+            Control.SpinSteps => "Steps at 512 resolution. Zero is instantaneous.",
             Control.Speed when s.Web?.Galaxy != null => "Playback uses smaller ticks near the halo.",
             Control.GalaxyTab => "Switch panels without restarting.",
             Control.Layout => "Glass breaks up particle rows. Changing restarts.",

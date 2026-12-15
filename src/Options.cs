@@ -32,8 +32,9 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
           --tracers 196608 --refine on|off --follow on|off
           --anchor X,Y,Z    Optional halo search center in box widths
           --disk-radius 5.2 --disk-thickness 0.045 --disk-tilt 14 --disk-azimuth 55
-          --disk-spin 1 --disk-light 1 --web-light 0.035
-          --mode web --n 262144|1000000|2097152|4096000|8000000|16000000|32000000 --mesh 128|256
+          --disk-spin 1 --spin-steps 9 (0–96 reference steps, 0 for instant)
+          --disk-light 1 --web-light 0.035
+          --mode web --n 262144|1000000|2097152|4096000|8000000|16000000|32000000|64000000 --mesh 128|256
           --palette classic|adaptive|density|velocity|violet (live default classic)
           --sharpness 0.5 --glow 0.5 --temporal-smoothing 0   Range 0 to 1
           --field 64|128|256 --contrast 0.060    Defaults to mesh 128 and field 64
@@ -200,7 +201,7 @@ sealed record Options(Model Model, int Width, int Height, string Backend, bool H
                 || !(slice is >= 0 and <= 1) || !(depth is >= 0.02f and <= 1))
                 throw new ArgumentException($"Web requires a particle count from [{string.Join(", ", WebSettings.Counts)}], contrast 0.025–0.2, slice 0–1 and depth 0.02–1.");
             if (!web.Glass && !WebSettings.LatticeCounts.Contains(web.Count))
-                throw new ArgumentException("Use glass for 16M and 32M. A lattice requires a cubic particle count.");
+                throw new ArgumentException("Use glass above 8M. Lattice presets go up to 8M.");
             if (compare.Length > 0
                 || solver != "tree" || (args.Contains("--compute") && compute != "gpu") || theta != null || fast || dt != null)
                 throw new ArgumentException("Web uses GPU mesh gravity. Use --resolution to set the expansion step.");
