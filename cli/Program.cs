@@ -48,7 +48,7 @@ static class Program
             $"{selected:N0} of {t.Count:N0} frames  |  steps {t.FirstStep:0.####} to {t.LastStep:0.####}  |  " +
             $"{raw * selected / (1L<<30):0.00} GiB uncompressed (PNG sizes vary)\nOutput  {o.Output}";
         if (o.Web != null) plan += $"\nMesh {o.Web.Mesh}³  |  field {o.Web.Field}³  |  " +
-            $"{o.Web.Resolution} steps to a = 1  |  {(o.Web.ScratchWords*4L + (o.Web.Count+o.Web.UploadCount)*32L)/(1<<20)} MiB mesh, particles and upload" +
+            $"{o.Web.Resolution} steps to a = 1  |  {o.Web.InitialBytes/(1<<20)} MiB mesh, particles and upload" +
             $"\nPalette {o.Appearance.Name}" + (o.Appearance.Palette == WebPalette.Classic ? "" :
                 $"  |  sharpness {o.Appearance.Sharpness}  |  glow {o.Appearance.Glow}  |  highlights {o.Appearance.Highlights}") +
             $"  |  temporal smoothing {o.Appearance.TemporalSmoothing}";
@@ -130,14 +130,18 @@ static class Program
         if (remaining == 0) { output.Report("All selected frames are complete."); return; }
 
         output.Report("Preparing initial conditions...");
+        int lastProgress = -1;
         using var web = o.Web == null ? null : renderer.CreateWeb(o.Web, percent =>
         {
             cancel.ThrowIfCancellationRequested();
-            if (o.Web.Count > 8_000_000 && percent % 10 == 0) output.Report($"Preparing glass  |  {percent}%");
+            if (o.Web.StreamGlass && percent / 10 > lastProgress)
+            {
+                lastProgress = percent / 10;
+                output.Report($"Preparing glass  |  {lastProgress*10}%");
+            }
         });
-        // Release the large temporary sorted glass before allocating output
-        // frames. A long GPU-only render creates little managed GC pressure.
-        if (web != null && web.Settings.UploadCount < web.Settings.Count)
+        // Release temporary sorting and upload arrays before a long GPU-only run.
+        if (web?.Settings.StreamGlass == true)
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         var cloud = web == null ? new Simulation(o.Model, o.UseGpu ? renderer.Compute : null) : null;
         var current = new Snapshot(cloud?.Model.N ?? 0);

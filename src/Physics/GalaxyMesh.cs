@@ -31,7 +31,7 @@ unsafe sealed partial class WebMesh
 
     // Lighting and camera changes are immediate. Preserve the running web
     // when an edit concerns an event that has not happened yet.
-    public bool ChangeGalaxy(GalaxySettings next)
+    public bool ChangeGalaxy(GalaxySettings next, Action<int>? progress = null)
     {
         var old = Galaxy;
         next.Validate(Settings.Resolution);
@@ -51,7 +51,7 @@ unsafe sealed partial class WebMesh
              next.LocalDamping > 0 && ExactStep > next.CoolAt(resolution));
         if (sameMotion != old) previous = null;
         Settings = Settings with { Galaxy = next };
-        if (reset) Rewind();
+        if (reset) Rewind(progress);
         return reset;
     }
 
@@ -270,7 +270,7 @@ unsafe sealed partial class WebMesh
     }
 
     // The final drift follows the force solve. Re-deposit at the new positions
-    // once for all views of this state. Velocity.w is unused by integration.
+    // once for all views of this state. Cache per body or on the fine mesh.
     void SampleFineDensity(SDL_GPUCommandBuffer* cmd)
     {
         Parameters p = new() { Count = Count, Dt = 4, Decay = M, Center = new(center, 0) };

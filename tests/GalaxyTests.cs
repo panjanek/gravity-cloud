@@ -481,10 +481,12 @@ public class GalaxyTests
         finally { File.Delete(path); SDL.SDL3.SDL_Quit(); }
     }
 
-    [TestCase("halo")]
-    [TestCase("tracers")]
+    [TestCase("halo", false)]
+    [TestCase("tracers", false)]
+    [TestCase("halo", true)]
+    [TestCase("tracers", true)]
     [NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
-    public unsafe void GpuGalaxyPartitioningPreservesMotionTrackingAndLight(string source)
+    public unsafe void GpuGalaxyPartitioningPreservesMotionTrackingAndLight(string source, bool compact)
     {
         Renderer.Check(SDL.SDL3.SDL_Init(SDL.SDL_InitFlags.SDL_INIT_VIDEO));
         string path = Path.Combine(TestContext.CurrentContext.WorkDirectory, "test-partitions.png");
@@ -498,8 +500,9 @@ public class GalaxyTests
             // The halo sampling stride (5) does not divide the buffer size.
             // The last buffer ends in a partial workgroup. Exercise glass
             // downloads across boundaries before the renderer caches the glass.
-            using var split = renderer.CreateWeb(o.Web! with { BufferLimit = 399_872 });
-            using var whole = renderer.CreateWeb(o.Web!);
+            var settings = o.Web! with { CompactOverride = compact };
+            using var split = renderer.CreateWeb(settings with { BufferLimit = 399_872 });
+            using var whole = renderer.CreateWeb(settings);
             var a = new Vector4[whole.Settings.Count];
             var b = new Vector4[a.Length];
             void CompareState()
@@ -527,6 +530,43 @@ public class GalaxyTests
             split.Rewind();
             whole.Rewind();
             CompareState();
+        }
+        finally { File.Delete(path); SDL.SDL3.SDL_Quit(); }
+    }
+
+    [TestCase(128, "halo", true)]
+    [TestCase(128, "tracers", true)]
+    [TestCase(256, "halo", false)]
+    [NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public unsafe void GpuCompactStorageMatchesCachedParticleLight(int mesh, string source, bool offline)
+    {
+        Renderer.Check(SDL.SDL3.SDL_Init(SDL.SDL_InitFlags.SDL_INIT_VIDEO));
+        string path = Path.Combine(TestContext.CurrentContext.WorkDirectory,"test-compact.png");
+        try
+        {
+            var o = Request("--mesh",mesh.ToString(),"--rotation-source",source,"--tracers","8192",
+                "--steps-to-one","256","--birth-step","50","--cooling-step","51","--local-damping","2",
+                "--fine-light","0.7","--palette","adaptive","--spin-steps","0","--n","262144",
+                "--layout","lattice","--view","shell","--size","345x233","--backend",
+                Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto").Options;
+            using var renderer = new Renderer(null,o,offline);
+            using var regular = renderer.CreateWeb(o.Web!);
+            using var compact = renderer.CreateWeb(o.Web! with { CompactOverride = true, BufferLimit = 104_832 });
+            byte[] Frame(WebMesh web, double step)
+            {
+                float rewind = web.AdvanceGalaxy(step,default);
+                renderer.DrawWeb(web,0,o.WebCamera(),o.Depth,o.Exposure,path,rewindFraction:rewind);
+                using var bitmap = SkiaSharp.SKBitmap.Decode(path);
+                return bitmap.Bytes;
+            }
+            foreach (double step in new[] { 0, 4.25, 50.125, 53.75 })
+            {
+                var a = Frame(regular,step);
+                var b = Frame(compact,step);
+                Assert.That(compact.HaloPosition, Is.EqualTo(regular.HaloPosition));
+                Assert.That(a.Zip(b,(x,y) => Math.Abs(x-y)).Max(), Is.LessThanOrEqualTo(1), $"Frame {step}");
+                Assert.That(Frame(compact,step).SequenceEqual(b), Is.True, "Drawing twice changed the cached grid");
+            }
         }
         finally { File.Delete(path); SDL.SDL3.SDL_Quit(); }
     }

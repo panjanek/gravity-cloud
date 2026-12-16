@@ -11,8 +11,10 @@
 #define LOGM 7
 #endif
 #ifndef shade
-RWStructuredBuffer<float4> particles : register(u1, space1);
-RWStructuredBuffer<float4> velocities : register(u2, space1);
+// Explicit byte strides keep XYZ tightly packed on every backend. Tracer
+// disks and smaller presets retain their fourth float for luminosity/density.
+RWByteAddressBuffer particles : register(u1, space1);
+RWByteAddressBuffer velocities : register(u2, space1);
 RWStructuredBuffer<uint> field : register(u0, space1);
 #else
 StructuredBuffer<uint> field : register(t0, space0);
@@ -22,7 +24,7 @@ cbuffer Uniforms : register(b0, space2) {
     float dt, decay;
     // count is global. Particle indices are local to the bound buffer pair.
     uint firstParticle, batchCount;
-    uint2 padding;
+    uint stride, densityStart;
 #if defined(project) || defined(shade)
     float4 center; // xyz in box units, w = sphere radius or half slice thickness
     float4 right;  // xy basis scaled to pixels per unit
@@ -84,17 +86,32 @@ uint lightIndex(uint index) { return wideSums() ? 2*index : index; }
 // even at the peak of a thin shell. Restore the units before filtering.
 float histogramDivisor() { return max(1.0, 1.9*(shell.w+0.13)); }
 #endif
-#if !defined(project) && !defined(shade)
+#ifndef shade
 #define S (M*M*M)
-uint cell(uint3 p) {
-    p &= M-1;
-    return p.x + M*(p.y + M*p.z);
+uint gridCell(uint3 p, uint size) {
+    p &= size-1;
+    return p.x + size*(p.y + size*p.z);
 }
+uint cell(uint3 p) { return gridCell(p,M); }
 uint3 corner(uint i) { return uint3(i, i>>1, i>>2) & 1; }
 float weight(uint3 b, float3 t) {
     float3 w = lerp(1-t, t, float3(b));
     return w.x*w.y*w.z;
 }
+float densityAt(float3 x, uint size, float side, uint start) {
+    uint3 base=(uint3)floor(x);
+    float3 t=frac(x);
+    float mass=0;
+    [unroll] for(uint j=0;j<8;j++){
+        uint3 b=corner(j);
+        uint at=gridCell(base+b,size);
+        float sampleMass=stride==12 ? asfloat(field[start+at]) : readSum(2*at);
+        mass+=weight(b,t)*sampleMass;
+    }
+    return mass*(side*side*side/(float(count)*massUnits()));
+}
+#endif
+#if !defined(project) && !defined(shade)
 [numthreads(256,1,1)]
 void clearGrid(uint2 id : SV_DispatchThreadID) {
     // Large grids use multiple rows of 32768 groups (see WebMesh.Dispatch).
@@ -107,25 +124,26 @@ void gather(uint i:SV_DispatchThreadID) {
     uint j=i*axis;
     // Preserve the global sampling stride across buffer boundaries.
     if(j<firstParticle || j-firstParticle>=batchCount)return;
-    uint4 p=asuint(particles[j-firstParticle]);
+    uint3 p=particles.Load3((j-firstParticle)*stride);
     field[4*i]=p.x;
     field[4*i+1]=p.y;
     field[4*i+2]=p.z;
-    field[4*i+3]=p.w;
+    field[4*i+3]=asuint(1.0);
 }
 [numthreads(128,1,1)]
 void deposit(uint2 id : SV_DispatchThreadID) {
     uint i = particleIndex(id);
     if(i>=batchCount) return;
-    float3 x=particles[i].xyz+meshOffset.xyz;
+    float3 pos=asfloat(particles.Load3(i*stride));
+    float3 x=pos+meshOffset.xyz;
 #ifdef LOCAL
     // Both patches use the same parent-space window. Dt holds the local
     // scale, Decay the parent period and meshOffset.w the signed kick.
-    float3 d=particles[i].xyz-meshOffset.xyz;
+    float3 d=pos-meshOffset.xyz;
     d-=decay*round(d/decay);
     float mask=1-smoothstep(9.0,13.8,length(d));
     if(mask==0) return;
-    x=particles[i].xyz*dt;
+    x=pos*dt;
 #endif
     uint3 base=(uint3)floor(x);
     float3 t=frac(x);
@@ -139,36 +157,29 @@ void deposit(uint2 id : SV_DispatchThreadID) {
         addSum(2*cell(base+b),mass);
     }
 }
-// Sample the deposited 3D mass before the FFT overwrites it. Only the
-// position's spare component changes. A paused camera can reuse this value.
+// Cache the deposited mass before the FFT overwrites it. With 12-byte
+// vectors the dispatch is per cell, once across all particle batches.
 [numthreads(128,1,1)]
 void sampleDensity(uint2 id : SV_DispatchThreadID) {
     uint i = particleIndex(id);
+    if (stride==12) {
+        if (i<S) field[densityStart+i]=asuint(readSum(2*i));
+        return;
+    }
     if(i>=batchCount) return;
-    float3 x=particles[i].xyz;
+    float3 x=asfloat(particles.Load3(i*stride));
 #ifdef LOCAL
     // Keep parent density for the surrounding shell and the color channels.
     // Never sample a periodic copy of the small refinement patch.
     float3 d=x-meshOffset.xyz;
     d-=decay*round(d/decay);
     if (dot(d,d)>=14*14) {
-        velocities[i].w=0;
+        velocities.Store(i*stride+12,0);
         return;
     }
-    x*=dt;
-#endif
-    uint3 base=(uint3)floor(x);
-    float3 t=frac(x);
-    float mass=0;
-    [unroll] for(uint j=0;j<8;j++){
-        uint3 b=corner(j);
-        mass+=weight(b,t)*readSum(2*cell(base+b));
-    }
-#ifdef LOCAL
-    float side=decay*dt;
-    velocities[i].w=mass*(side*side*side/(float(count)*massUnits()));
+    velocities.Store(i*stride+12,asuint(densityAt(x*dt,M,decay*dt,0)));
 #else
-    particles[i].w=mass*(float(S)/(float(count)*massUnits()));
+    particles.Store(i*stride+12,asuint(densityAt(x,M,M,0)));
 #endif
 }
 groupshared float2 sharedData[M];
@@ -272,7 +283,8 @@ void advance(uint2 id:SV_DispatchThreadID){
     uint i = particleIndex(id);
     // axis is zero for matter, or the active prefix for a tracer disk.
     if(i>=batchCount || (axis!=0 && i>=axis))return;
-    float3 x=particles[i].xyz;
+    uint address=i*stride;
+    float3 x=asfloat(particles.Load3(address));
 #ifdef LOCAL
     float3 d=x-meshOffset.xyz;
     d-=decay*round(d/decay);
@@ -290,17 +302,18 @@ void advance(uint2 id:SV_DispatchThreadID){
         g+=weight(b,t)*asfloat(uint3(field[2*S+a],field[3*S+a],field[4*S+a]));
     }
 #ifdef LOCAL
-    velocities[i]=float4(velocities[i].xyz+mask*meshOffset.w*g,0);
+    float3 v=asfloat(velocities.Load3(address))+mask*meshOffset.w*g;
 #else
     // Glass relaxation reverses the force before the displacement field is applied.
-    float3 v=velocities[i].xyz*decay+meshOffset.w*2*(1-decay)*g;
+    float3 v=asfloat(velocities.Load3(address))*decay+meshOffset.w*2*(1-decay)*g;
     x+=dt*v;
     x-=floor(x/M)*M;
     // A sub-ulp negative crossing can round to exactly M on wrap.
     x-=step(M,x)*M;
-    particles[i]=float4(x,particles[i].w);
-    velocities[i]=float4(v,0);
+    particles.Store3(address,asuint(x));
 #endif
+    velocities.Store3(address,asuint(v));
+    if (stride==16) velocities.Store(address+12,0);
 }
 
 #elif defined(project)
@@ -310,16 +323,26 @@ void advance(uint2 id:SV_DispatchThreadID){
 void project(uint2 id : SV_DispatchThreadID) {
     uint i = particleIndex(id);
     if (i >= batchCount || (axis != 0 && i >= uint(decay))) return;
+    uint address=i*stride;
+    float3 position=asfloat(particles.Load3(address));
+    float rho=0;
+    if (stride==16) rho=asfloat(particles.Load(address+12));
+    else if (shell.w>0 || style.x>0) rho=densityAt(position,M,M,densityStart);
     float glow = 1;
     if (shell.w > 0) {
-        float rho = particles[i].w;
         // Favor moderately overdense material and retain some light from knots.
         float filament = 1.9*smoothstep(0.85,5.0,rho)*(0.18+0.82/(1+rho/24));
         glow = lerp(1,filament,shell.z)/histogramDivisor();
         if (right.w > 0 && shell.x == 0) {
             // Only the close layer uses the fine mesh. Retain faint streams
             // while giving compact concentrations more of the light budget.
-            float fine = velocities[i].w;
+            float fine=0;
+            if (stride==16) fine=asfloat(velocities.Load(address+12));
+            else {
+                float3 d=position-spin.xyz;
+                d-=M*round(d/M);
+                if (dot(d,d)<14*14) fine=densityAt(position*4,128,M*4,densityStart+S);
+            }
             float compact = .025 + .91*sqrt(fine/(fine+4100));
             glow = lerp(glow, .12*glow + compact/histogramDivisor(), right.w);
         }
@@ -327,11 +350,11 @@ void project(uint2 id : SV_DispatchThreadID) {
 #ifdef OFFLINE
     // At step k the stored staggered velocity is the one used for the last
     // drift. Undo a fraction of that drift before enumerating periodic images.
-    float3 xk = particles[i].xyz;
-    if (dt != 0) xk -= dt * velocities[i].xyz;
+    float3 xk = position;
+    if (dt != 0) xk -= dt * asfloat(velocities.Load3(address));
     float3 pos = xk / M - center.xyz;
 #else
-    float3 pos = particles[i].xyz / M - center.xyz;
+    float3 pos = position / M - center.xyz;
 #endif
     int3 lo = (int3)ceil(-extent.xyz - pos);
     int3 hi = (int3)floor(extent.xyz - pos);
@@ -363,7 +386,7 @@ void project(uint2 id : SV_DispatchThreadID) {
         }
         delta += layer.xyz;
         weightZ *= layer.w;
-        if (axis != 0) weightZ *= particles[i].w;
+        if (axis != 0) weightZ *= rho;
         float2 xy = float2(dot(delta, right.xyz), dot(delta, down.xyz))
                   + 0.5 * float2(width, height) - 0.5;
         if (any(xy <= -1) || any(xy >= float2(width, height))) continue;
@@ -383,16 +406,16 @@ void project(uint2 id : SV_DispatchThreadID) {
                 addSum(lightIndex(at), amount);
                 if (style.x > 0 && axis == 0) {
                     // Store bounded light-weighted velocity and log density.
-                    float speed = dot(velocities[i].xyz, forward.xyz);
+                    float speed = dot(asfloat(velocities.Load3(address)), forward.xyz);
                     float shift = speed/(abs(speed)+6.0);
                     if (spin.w > 0) {
-                        float3 d = particles[i].xyz - spin.xyz;
+                        float3 d = position - spin.xyz;
                         d -= M * round(d / M);
                         shift *= 1 - spin.w * (1-smoothstep(.8,1.1,length(d)*forward.w));
                     }
-                    float rho = log2(1+max(0,particles[i].w));
+                    float logDensity = log2(1+max(0,rho));
                     addSum(lightIndex(at+width*height), uint(round(amount*(.5+.5*shift))));
-                    addSum(lightIndex(at+2*width*height), uint(round(amount*saturate(rho/12))));
+                    addSum(lightIndex(at+2*width*height), uint(round(amount*saturate(logDensity/12))));
                 }
             }
         }

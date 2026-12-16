@@ -3,9 +3,9 @@
 
 using namespace metal;
 
-struct type_RWStructuredBuffer_v4float
+struct type_RWByteAddressBuffer
 {
-    float4 _m0[1];
+    uint _m0[1];
 };
 
 struct type_RWStructuredBuffer_uint
@@ -21,75 +21,91 @@ struct type_Uniforms
     float decay;
     uint firstParticle;
     uint batchCount;
-    uint2 padding;
+    uint stride;
+    uint densityStart;
     float4 meshOffset;
 };
 
-kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWStructuredBuffer_v4float& particles [[buffer(2)]], device type_RWStructuredBuffer_v4float& velocities [[buffer(3)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWByteAddressBuffer& particles [[buffer(2)]], device type_RWByteAddressBuffer& velocities [[buffer(3)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
 {
     do
     {
-        uint _65 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
-        bool _78;
-        if (_65 < Uniforms.batchCount)
+        uint _67 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        bool _80;
+        if (_67 < Uniforms.batchCount)
         {
-            bool _77;
+            bool _79;
             if (Uniforms.axis != 0u)
             {
-                _77 = _65 >= Uniforms.axis;
+                _79 = _67 >= Uniforms.axis;
             }
             else
             {
-                _77 = false;
+                _79 = false;
             }
-            _78 = _77;
+            _80 = _79;
         }
         else
         {
-            _78 = true;
+            _80 = true;
         }
-        if (_78)
+        if (_80)
         {
             break;
         }
-        float3 _87 = particles._m0[_65].xyz - Uniforms.meshOffset.xyz;
-        float _97 = 1.0 - smoothstep(9.0, 13.80000019073486328125, length(_87 - (rint(_87 / float3(Uniforms.decay)) * Uniforms.decay)));
-        if (_97 == 0.0)
+        uint _85 = _67 * Uniforms.stride;
+        uint _86 = _85 >> 2u;
+        uint _89 = _86 + 1u;
+        uint _92 = _86 + 2u;
+        float3 _96 = as_type<float3>(uint3(particles._m0[_86], particles._m0[_89], particles._m0[_92]));
+        float3 _100 = _96 - Uniforms.meshOffset.xyz;
+        float _110 = 1.0 - smoothstep(9.0, 13.80000019073486328125, length(_100 - (rint(_100 / float3(Uniforms.decay)) * Uniforms.decay)));
+        if (_110 == 0.0)
         {
             break;
         }
-        float3 _103 = particles._m0[_65].xyz * Uniforms.dt;
-        uint3 _105 = uint3(floor(_103));
-        float3 _106 = fract(_103);
-        uint3 _107 = _105 & uint3(127u);
-        uint _114 = _107.x + (128u * (_107.y + (128u * _107.z)));
-        float3 _126 = float3(1.0) - _106;
-        float _127 = _126.x;
-        float _128 = _126.y;
-        float _129 = _127 * _128;
-        float _130 = _126.z;
-        uint3 _134 = (_105 + uint3(1u, 0u, 0u)) & uint3(127u);
-        uint _141 = _134.x + (128u * (_134.y + (128u * _134.z)));
-        float _153 = _106.x;
-        float _154 = _153 * _128;
-        uint3 _159 = (_105 + uint3(0u, 1u, 0u)) & uint3(127u);
-        uint _166 = _159.x + (128u * (_159.y + (128u * _159.z)));
-        float _178 = _106.y;
-        float _179 = _127 * _178;
-        uint3 _184 = (_105 + uint3(1u, 1u, 0u)) & uint3(127u);
-        uint _191 = _184.x + (128u * (_184.y + (128u * _184.z)));
-        float _203 = _153 * _178;
-        uint3 _208 = (_105 + uint3(0u, 0u, 1u)) & uint3(127u);
-        uint _215 = _208.x + (128u * (_208.y + (128u * _208.z)));
-        float _227 = _106.z;
-        uint3 _232 = (_105 + uint3(1u, 0u, 1u)) & uint3(127u);
-        uint _239 = _232.x + (128u * (_232.y + (128u * _232.z)));
-        float3 _253 = (((((as_type<float3>(uint3(field._m0[4194304u + _114], field._m0[6291456u + _114], field._m0[8388608u + _114])) * (_129 * _130)) + (as_type<float3>(uint3(field._m0[4194304u + _141], field._m0[6291456u + _141], field._m0[8388608u + _141])) * (_154 * _130))) + (as_type<float3>(uint3(field._m0[4194304u + _166], field._m0[6291456u + _166], field._m0[8388608u + _166])) * (_179 * _130))) + (as_type<float3>(uint3(field._m0[4194304u + _191], field._m0[6291456u + _191], field._m0[8388608u + _191])) * (_203 * _130))) + (as_type<float3>(uint3(field._m0[4194304u + _215], field._m0[6291456u + _215], field._m0[8388608u + _215])) * (_129 * _227))) + (as_type<float3>(uint3(field._m0[4194304u + _239], field._m0[6291456u + _239], field._m0[8388608u + _239])) * (_154 * _227));
-        uint3 _255 = (_105 + uint3(0u, 1u, 1u)) & uint3(127u);
-        uint _262 = _255.x + (128u * (_255.y + (128u * _255.z)));
-        uint3 _278 = (_105 + uint3(1u)) & uint3(127u);
-        uint _285 = _278.x + (128u * (_278.y + (128u * _278.z)));
-        velocities._m0[_65] = float4(velocities._m0[_65].xyz + (((_253 + (as_type<float3>(uint3(field._m0[4194304u + _262], field._m0[6291456u + _262], field._m0[8388608u + _262])) * (_179 * _227))) + (as_type<float3>(uint3(field._m0[4194304u + _285], field._m0[6291456u + _285], field._m0[8388608u + _285])) * (_203 * _227))) * (_97 * Uniforms.meshOffset.w)), 0.0);
+        float3 _116 = _96 * Uniforms.dt;
+        uint3 _118 = uint3(floor(_116));
+        float3 _119 = fract(_116);
+        uint3 _120 = _118 & uint3(127u);
+        uint _127 = _120.x + (128u * (_120.y + (128u * _120.z)));
+        float3 _139 = float3(1.0) - _119;
+        float _140 = _139.x;
+        float _141 = _139.y;
+        float _142 = _140 * _141;
+        float _143 = _139.z;
+        uint3 _147 = (_118 + uint3(1u, 0u, 0u)) & uint3(127u);
+        uint _154 = _147.x + (128u * (_147.y + (128u * _147.z)));
+        float _166 = _119.x;
+        float _167 = _166 * _141;
+        uint3 _172 = (_118 + uint3(0u, 1u, 0u)) & uint3(127u);
+        uint _179 = _172.x + (128u * (_172.y + (128u * _172.z)));
+        float _191 = _119.y;
+        float _192 = _140 * _191;
+        uint3 _197 = (_118 + uint3(1u, 1u, 0u)) & uint3(127u);
+        uint _204 = _197.x + (128u * (_197.y + (128u * _197.z)));
+        float _216 = _166 * _191;
+        uint3 _221 = (_118 + uint3(0u, 0u, 1u)) & uint3(127u);
+        uint _228 = _221.x + (128u * (_221.y + (128u * _221.z)));
+        float _240 = _119.z;
+        uint3 _245 = (_118 + uint3(1u, 0u, 1u)) & uint3(127u);
+        uint _252 = _245.x + (128u * (_245.y + (128u * _245.z)));
+        float3 _266 = (((((as_type<float3>(uint3(field._m0[4194304u + _127], field._m0[6291456u + _127], field._m0[8388608u + _127])) * (_142 * _143)) + (as_type<float3>(uint3(field._m0[4194304u + _154], field._m0[6291456u + _154], field._m0[8388608u + _154])) * (_167 * _143))) + (as_type<float3>(uint3(field._m0[4194304u + _179], field._m0[6291456u + _179], field._m0[8388608u + _179])) * (_192 * _143))) + (as_type<float3>(uint3(field._m0[4194304u + _204], field._m0[6291456u + _204], field._m0[8388608u + _204])) * (_216 * _143))) + (as_type<float3>(uint3(field._m0[4194304u + _228], field._m0[6291456u + _228], field._m0[8388608u + _228])) * (_142 * _240))) + (as_type<float3>(uint3(field._m0[4194304u + _252], field._m0[6291456u + _252], field._m0[8388608u + _252])) * (_167 * _240));
+        uint3 _268 = (_118 + uint3(0u, 1u, 1u)) & uint3(127u);
+        uint _275 = _268.x + (128u * (_268.y + (128u * _268.z)));
+        uint3 _291 = (_118 + uint3(1u)) & uint3(127u);
+        uint _298 = _291.x + (128u * (_291.y + (128u * _291.z)));
+        uint _314 = velocities._m0[_86];
+        uint _316 = velocities._m0[_89];
+        uint _318 = velocities._m0[_92];
+        uint3 _326 = as_type<uint3>(as_type<float3>(uint3(_314, _316, _318)) + (((_266 + (as_type<float3>(uint3(field._m0[4194304u + _275], field._m0[6291456u + _275], field._m0[8388608u + _275])) * (_192 * _240))) + (as_type<float3>(uint3(field._m0[4194304u + _298], field._m0[6291456u + _298], field._m0[8388608u + _298])) * (_216 * _240))) * (_110 * Uniforms.meshOffset.w)));
+        velocities._m0[_86] = _326.x;
+        velocities._m0[_89] = _326.y;
+        velocities._m0[_92] = _326.z;
+        if (Uniforms.stride == 16u)
+        {
+            velocities._m0[(_85 + 12u) >> 2u] = 0u;
+        }
         break;
     } while(false);
 }

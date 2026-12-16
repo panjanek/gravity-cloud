@@ -13,6 +13,7 @@ public class WebTests
     [TestCase(128_000_000)]
     [TestCase(256_000_000)]
     [TestCase(512_000_000)]
+    [TestCase(WebSettings.Billion)]
     public void LargeCountsRequireGlass(int n)
     {
         var args = new[] { "--mode", "galaxy", "--n", n.ToString() };
@@ -46,6 +47,41 @@ public class WebTests
     }
 
     [Test]
+    public void BillionKeepsSixFloatsAndReservesBothLightMeshes()
+    {
+        var s = new WebSettings(WebSettings.Billion, 42, Galaxy: new(Refine: true));
+        var ranges = s.ParticleRanges().ToArray();
+        Assert.That(ranges, Has.Length.EqualTo(16));
+        Assert.That(ranges[^1], Is.EqualTo(new ParticleRange(960_000_000,40_000_000,12)));
+        Assert.That(ranges.Sum(r => (long)r.Bytes) * 2, Is.EqualTo(24_000_000_000L));
+        Assert.That(s.StateBytes, Is.EqualTo(24_000_000_000L));
+        Assert.That(s.ScratchWords, Is.EqualTo(31_252_048u));
+        Assert.That(s.DensityWords, Is.EqualTo(2u*128*128*128));
+        Assert.That(s.InitialBytes, Is.EqualTo(24_000_000_000L + 12_000_000 + (31_252_048 + 2*128*128*128)*4));
+        Assert.That((s with { Mesh = 256, Galaxy = null }).DensityWords, Is.EqualTo(256u*256*256));
+        Assert.That((s with { Count = 512_000_000 }).DensityWords, Is.Zero);
+        Assert.That(s.HistogramWordsPerChannel, Is.EqualTo(2u));
+        Assert.That(s.StreamGlass, Is.True);
+    }
+
+    [Test]
+    public void SortedRunsKeepAllRandomPointsAndOrderTiesStably()
+    {
+        var rng = new Random(781);
+        var reference = new Random(781);
+        var input = new Vector3[80_000];
+        var output = new Vector3[input.Length];
+        foreach (int n in new[] { input.Length, 1003 })
+        {
+            WebSeed.SortedRandom(rng, input.AsSpan(0,n), output.AsSpan(0,n));
+            var points = Enumerable.Range(0,n).Select(_ => new Vector3(reference.NextSingle()*128,
+                reference.NextSingle()*128,reference.NextSingle()*128));
+            var ordered = points.OrderBy(p => (int)p.Z/4).ThenBy(p => (int)p.Y/4).ThenBy(p => (int)p.X/4);
+            Assert.That(output.Take(n).SequenceEqual(ordered), Is.True);
+        }
+    }
+
+    [Test]
     public void StreamingSeedMatchesSingleBlockIncludingPartialTail()
     {
         const int n = 30_005;
@@ -66,6 +102,10 @@ public class WebTests
         {
             WebSeed.Fill(settings, glass, field, first, scratch);
             int length = Math.Min(size,n-first);
+            Assert.That(scratch.AsSpan(0,length).SequenceEqual(full.AsSpan(first,length)), Is.True);
+            Assert.That(scratch.AsSpan(size,length).SequenceEqual(full.AsSpan(n+first,length)), Is.True);
+            Array.Clear(scratch);
+            WebSeed.Fill(settings, glass.AsSpan(first,length).ToArray(), field, first, scratch, first);
             Assert.That(scratch.AsSpan(0,length).SequenceEqual(full.AsSpan(first,length)), Is.True);
             Assert.That(scratch.AsSpan(size,length).SequenceEqual(full.AsSpan(n+first,length)), Is.True);
         }
@@ -445,6 +485,35 @@ public class WebTests
             }
         }
         finally { SDL_Quit(); }
+    }
+
+    [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]
+    public unsafe void GpuCompactWebStreamingRewindsAndReplaysAcrossBufferTails()
+    {
+        Renderer.Check(SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO));
+        string path = Path.Combine(TestContext.CurrentContext.WorkDirectory,"test-compact-web.png");
+        try
+        {
+            string backend = Environment.GetEnvironmentVariable("GRAVITY_TEST_BACKEND") ?? "auto";
+            var o = Options.Parse(["--mode","web","--slice-mode","shell","--palette","adaptive",
+                "--size","345x233","--backend",backend]);
+            using var renderer = new Renderer(null,o,offline:true);
+            var settings = o.Web! with { Count = 500_031, CompactOverride = true, BufferLimit = 200_064 };
+            using var web = renderer.CreateWeb(settings);
+            byte[] Frame()
+            {
+                renderer.DrawWeb(web,0,o.WebCamera(),o.Depth,o.Exposure,path);
+                return File.ReadAllBytes(path);
+            }
+            byte[] initial = Frame();
+            web.AdvanceTo(4, cacheDensity:true);
+            byte[] evolved = Frame();
+            Assert.That(evolved.SequenceEqual(initial), Is.False);
+            web.Rewind();
+            web.AdvanceTo(4);
+            Assert.That(Frame().SequenceEqual(evolved), Is.True);
+        }
+        finally { File.Delete(path); SDL_Quit(); }
     }
 
     [Test, NonParallelizable, Explicit("Requires a working SDL video driver and GPU")]

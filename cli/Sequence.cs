@@ -32,8 +32,11 @@ sealed class Sequence : IDisposable
         manifestPath = Path.Combine(folder, "manifest.json");
         string configPath = Path.Combine(folder, "config.json");
         string logPath = Path.Combine(folder, "render.log");
+        // Pre-relaxation sorting changes the halo tracker's sample order.
+        // Never mix an older large-glass render with a replay of the new one.
+        string version = request.Options.Web?.StreamGlass == true ? "sorted-runs-v1\n" : "";
         string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            (config with { Output = new(), Backend = backend }).Serialize())));
+            version + (config with { Output = new(), Backend = backend }).Serialize())));
         manifest = new(fingerprint, backend, timeline.Count, config.Timeline.Fps, []);
         Directory.CreateDirectory(folder);
         bool hasManifest = File.Exists(manifestPath);

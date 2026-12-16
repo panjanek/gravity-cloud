@@ -403,7 +403,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 int target = control == Control.SeekCooling
                     ? g.CoolAt(resolution) + (resolution * g.CoolingRamp + 511) / 512
                     : g.Birth(resolution) + resolution * 20 / 512;
-                if (mesh.ExactStep > target) { mesh.Rewind(); ResetRates(); }
+                if (mesh.ExactStep > target) { Rewind(mesh); ResetRates(); }
                 webClock.Seek(target);
                 return;
             }
@@ -440,8 +440,9 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             };
             if (next != g)
             {
-                if (mesh.ChangeGalaxy(next))
+                if (mesh.ChangeGalaxy(next, percent => panel.GlassProgress(percent)))
                 {
+                    panel.GlassProgress(null);
                     webClock.Play(true);
                     ResetRates();
                     Notify("Rewound · Use Jump to preview");
@@ -460,7 +461,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
                 webClock.Seek(mesh.Step + 1);
                 break;
             case Control.Progress:
-                if (value < mesh.ExactStep) { mesh.Rewind(); ResetRates(); }
+                if (value < mesh.ExactStep) { Rewind(mesh); ResetRates(); }
                 webClock.Seek((long)value);
                 break;
             case Control.Layout:
@@ -503,7 +504,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             case Control.NewSeed: StartWeb(webSettings with { Seed = Random.Shared.Next() }); break;
             case Control.Restart:
                 webClock.Play(webClock.Paused && mesh.Step != webSettings.Resolution);
-                mesh.Rewind();
+                Rewind(mesh);
                 ResetRates();
                 break;
         }
@@ -538,19 +539,40 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
         ResetRates();
     }
 
+    void Rewind(WebMesh mesh)
+    {
+        try { mesh.Rewind(percent => panel.GlassProgress(percent)); }
+        finally { panel.GlassProgress(null); }
+    }
+
     void StartWeb(WebSettings settings)
     {
+        bool switchMode = (web?.Settings.Galaxy != null) != (settings.Galaxy != null);
+        bool wasWeb = web != null;
+        bool wasAtOne = web?.Step == webSettings.Resolution;
+        // Never hold two large particle sets while switching a preset.
+        if (web?.Settings.StreamGlass == true && settings.StreamGlass)
+        {
+            web.Dispose();
+            web = null;
+            renderer.WaitIdle();
+        }
         WebMesh next;
         try { next = renderer.CreateWeb(settings, percent => panel.GlassProgress(percent)); }
-        catch (InvalidOperationException e) when (playback != null || web != null)
+        catch (InvalidOperationException e) when (playback != null || wasWeb)
         {
             Console.Error.WriteLine(e);
-            Notify("Unable to start GPU particle mesh.");
-            return;
+            if (web != null || playback != null)
+            {
+                Notify("Unable to start GPU particle mesh.");
+                return;
+            }
+            settings = settings with { Count = WebSettings.DefaultCount };
+            next = renderer.CreateWeb(settings, percent => panel.GlassProgress(percent));
+            Notify("GPU allocation failed. Restarted with 8M particles.");
         }
         finally { panel.GlassProgress(null); }
-        bool switchMode = (web?.Settings.Galaxy != null) != (settings.Galaxy != null);
-        if (web == null)
+        if (!wasWeb)
         {
             StopCloud();
             renderer.SetWebPacing(true);
@@ -575,7 +597,7 @@ unsafe sealed class Viewer(Options options, Renderer renderer, SDL_Window* windo
             galaxySettings = galaxySettings with { BirthStep = ScaleStep(galaxySettings.BirthStep),
                 CoolingStep = ScaleStep(galaxySettings.CoolingStep) };
         }
-        webClock.Play(webClock.Paused && web?.Step != webSettings.Resolution);
+        webClock.Play(webClock.Paused && !wasAtOne);
         web?.Dispose();
         web = next;
         webSettings = settings;

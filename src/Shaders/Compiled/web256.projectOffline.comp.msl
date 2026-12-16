@@ -68,9 +68,9 @@ template<typename T>
     return fma(T(-1), r, l);
 }
 
-struct type_RWStructuredBuffer_v4float
+struct type_RWByteAddressBuffer
 {
-    float4 _m0[1];
+    uint _m0[1];
 };
 
 struct type_RWStructuredBuffer_uint
@@ -86,7 +86,8 @@ struct type_Uniforms
     float decay;
     uint firstParticle;
     uint batchCount;
-    uint2 padding;
+    uint stride;
+    uint densityStart;
     float4 center;
     float4 right;
     float4 down;
@@ -103,329 +104,828 @@ struct type_Uniforms
     float4 spin;
 };
 
-kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWStructuredBuffer_v4float& particles [[buffer(2)]], device type_RWStructuredBuffer_v4float& velocities [[buffer(3)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWByteAddressBuffer& particles [[buffer(2)]], device type_RWByteAddressBuffer& velocities [[buffer(3)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
 {
     do
     {
-        uint _162 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
-        bool _178;
-        if (_162 < Uniforms.batchCount)
+        uint _183 = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * 4194304u);
+        bool _199;
+        if (_183 < Uniforms.batchCount)
         {
-            bool _177;
+            bool _198;
             if (Uniforms.axis != 0u)
             {
-                _177 = _162 >= uint(Uniforms.decay);
+                _198 = _183 >= uint(Uniforms.decay);
             }
             else
             {
-                _177 = false;
+                _198 = false;
             }
-            _178 = _177;
+            _199 = _198;
         }
         else
         {
-            _178 = true;
+            _199 = true;
         }
-        if (_178)
+        if (_199)
         {
             break;
         }
-        bool _183 = Uniforms.shell.w > 0.0;
-        float _211;
-        if (_183)
+        uint _204 = _183 * Uniforms.stride;
+        uint _205 = _204 >> 2u;
+        uint _207 = particles._m0[_205];
+        uint _208 = _205 + 1u;
+        uint _210 = particles._m0[_208];
+        uint _211 = _205 + 2u;
+        uint _213 = particles._m0[_211];
+        float3 _215 = as_type<float3>(uint3(_207, _210, _213));
+        bool _216 = Uniforms.stride == 16u;
+        float _568;
+        if (_216)
         {
-            float _194 = precise::max(1.0, 1.89999997615814208984375 * (Uniforms.shell.w + 0.12999999523162841796875));
-            float _19 = mix(1.0, spvFMul(spvFMul(1.89999997615814208984375, smoothstep(0.85000002384185791015625, 5.0, ((device float*)&particles._m0[_162])[3])), spvFAdd(0.180000007152557373046875, 0.819999992847442626953125 / spvFAdd(1.0, ((device float*)&particles._m0[_162])[3] / 24.0))), Uniforms.shell.z) / _194;
-            bool _203;
+            _568 = as_type<float>(particles._m0[(_204 + 12u) >> 2u]);
+        }
+        else
+        {
+            bool _233;
+            if ((isunordered(Uniforms.shell.w, 0.0) || Uniforms.shell.w <= 0.0))
+            {
+                _233 = Uniforms.style.x > 0.0;
+            }
+            else
+            {
+                _233 = true;
+            }
+            float _567;
+            if (_233)
+            {
+                uint3 _239 = uint3(floor(_215));
+                float3 _240 = fract(_215);
+                uint3 _241 = _239 & uint3(255u);
+                uint _248 = _241.x + (256u * (_241.y + (256u * _241.z)));
+                bool _249 = Uniforms.stride == 12u;
+                float _273;
+                if (_249)
+                {
+                    _273 = as_type<float>(field._m0[Uniforms.densityStart + _248]);
+                }
+                else
+                {
+                    uint _257 = 2u * _248;
+                    float _260 = float(field._m0[_257]);
+                    float _272;
+                    if (Uniforms.count > 128000000u)
+                    {
+                        _272 = _260 + (4294967296.0 * float(field._m0[_257 + 1u]));
+                    }
+                    else
+                    {
+                        _272 = _260;
+                    }
+                    _273 = _272;
+                }
+                float3 _274 = float3(1.0) - _240;
+                float _275 = _274.x;
+                float _276 = _274.y;
+                float _277 = _275 * _276;
+                float _278 = _274.z;
+                uint3 _282 = (_239 + uint3(1u, 0u, 0u)) & uint3(255u);
+                uint _289 = _282.x + (256u * (_282.y + (256u * _282.z)));
+                float _313;
+                if (_249)
+                {
+                    _313 = as_type<float>(field._m0[Uniforms.densityStart + _289]);
+                }
+                else
+                {
+                    uint _293 = 2u * _289;
+                    float _296 = float(field._m0[_293]);
+                    float _308;
+                    if (Uniforms.count > 128000000u)
+                    {
+                        _308 = _296 + (4294967296.0 * float(field._m0[_293 + 1u]));
+                    }
+                    else
+                    {
+                        _308 = _296;
+                    }
+                    _313 = _308;
+                }
+                float _314 = _240.x;
+                float _315 = _314 * _276;
+                uint3 _320 = (_239 + uint3(0u, 1u, 0u)) & uint3(255u);
+                uint _327 = _320.x + (256u * (_320.y + (256u * _320.z)));
+                float _351;
+                if (_249)
+                {
+                    _351 = as_type<float>(field._m0[Uniforms.densityStart + _327]);
+                }
+                else
+                {
+                    uint _331 = 2u * _327;
+                    float _334 = float(field._m0[_331]);
+                    float _346;
+                    if (Uniforms.count > 128000000u)
+                    {
+                        _346 = _334 + (4294967296.0 * float(field._m0[_331 + 1u]));
+                    }
+                    else
+                    {
+                        _346 = _334;
+                    }
+                    _351 = _346;
+                }
+                float _352 = _240.y;
+                float _353 = _275 * _352;
+                uint3 _358 = (_239 + uint3(1u, 1u, 0u)) & uint3(255u);
+                uint _365 = _358.x + (256u * (_358.y + (256u * _358.z)));
+                float _389;
+                if (_249)
+                {
+                    _389 = as_type<float>(field._m0[Uniforms.densityStart + _365]);
+                }
+                else
+                {
+                    uint _369 = 2u * _365;
+                    float _372 = float(field._m0[_369]);
+                    float _384;
+                    if (Uniforms.count > 128000000u)
+                    {
+                        _384 = _372 + (4294967296.0 * float(field._m0[_369 + 1u]));
+                    }
+                    else
+                    {
+                        _384 = _372;
+                    }
+                    _389 = _384;
+                }
+                float _390 = _314 * _352;
+                uint3 _395 = (_239 + uint3(0u, 0u, 1u)) & uint3(255u);
+                uint _402 = _395.x + (256u * (_395.y + (256u * _395.z)));
+                float _426;
+                if (_249)
+                {
+                    _426 = as_type<float>(field._m0[Uniforms.densityStart + _402]);
+                }
+                else
+                {
+                    uint _406 = 2u * _402;
+                    float _409 = float(field._m0[_406]);
+                    float _421;
+                    if (Uniforms.count > 128000000u)
+                    {
+                        _421 = _409 + (4294967296.0 * float(field._m0[_406 + 1u]));
+                    }
+                    else
+                    {
+                        _421 = _409;
+                    }
+                    _426 = _421;
+                }
+                float _427 = _240.z;
+                uint3 _432 = (_239 + uint3(1u, 0u, 1u)) & uint3(255u);
+                uint _439 = _432.x + (256u * (_432.y + (256u * _432.z)));
+                float _463;
+                if (_249)
+                {
+                    _463 = as_type<float>(field._m0[Uniforms.densityStart + _439]);
+                }
+                else
+                {
+                    uint _443 = 2u * _439;
+                    float _446 = float(field._m0[_443]);
+                    float _458;
+                    if (Uniforms.count > 128000000u)
+                    {
+                        _458 = _446 + (4294967296.0 * float(field._m0[_443 + 1u]));
+                    }
+                    else
+                    {
+                        _458 = _446;
+                    }
+                    _463 = _458;
+                }
+                uint3 _468 = (_239 + uint3(0u, 1u, 1u)) & uint3(255u);
+                uint _475 = _468.x + (256u * (_468.y + (256u * _468.z)));
+                float _499;
+                if (_249)
+                {
+                    _499 = as_type<float>(field._m0[Uniforms.densityStart + _475]);
+                }
+                else
+                {
+                    uint _479 = 2u * _475;
+                    float _482 = float(field._m0[_479]);
+                    float _494;
+                    if (Uniforms.count > 128000000u)
+                    {
+                        _494 = _482 + (4294967296.0 * float(field._m0[_479 + 1u]));
+                    }
+                    else
+                    {
+                        _494 = _482;
+                    }
+                    _499 = _494;
+                }
+                uint3 _504 = (_239 + uint3(1u)) & uint3(255u);
+                uint _511 = _504.x + (256u * (_504.y + (256u * _504.z)));
+                float _535;
+                if (_249)
+                {
+                    _535 = as_type<float>(field._m0[Uniforms.densityStart + _511]);
+                }
+                else
+                {
+                    uint _515 = 2u * _511;
+                    float _518 = float(field._m0[_515]);
+                    float _530;
+                    if (Uniforms.count > 128000000u)
+                    {
+                        _530 = _518 + (4294967296.0 * float(field._m0[_515 + 1u]));
+                    }
+                    else
+                    {
+                        _530 = _518;
+                    }
+                    _535 = _530;
+                }
+                uint _562;
+                do
+                {
+                    if (Uniforms.count > 128000000u)
+                    {
+                        _562 = 1024u;
+                        break;
+                    }
+                    if (Uniforms.count > 64000000u)
+                    {
+                        _562 = 32u;
+                        break;
+                    }
+                    if (Uniforms.count > 32000000u)
+                    {
+                        _562 = 64u;
+                        break;
+                    }
+                    if (Uniforms.count > 16000000u)
+                    {
+                        _562 = 128u;
+                        break;
+                    }
+                    if (Uniforms.count > 8000000u)
+                    {
+                        _562 = 256u;
+                        break;
+                    }
+                    _562 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+                    break;
+                } while(false);
+                _567 = (((((((((_277 * _278) * _273) + ((_315 * _278) * _313)) + ((_353 * _278) * _351)) + ((_390 * _278) * _389)) + ((_277 * _427) * _426)) + ((_315 * _427) * _463)) + ((_353 * _427) * _499)) + ((_390 * _427) * _535)) * (16777216.0 / (float(Uniforms.count) * float(_562)));
+            }
+            else
+            {
+                _567 = 0.0;
+            }
+            _568 = _567;
+        }
+        bool _571 = Uniforms.shell.w > 0.0;
+        float _950;
+        if (_571)
+        {
+            float _580 = precise::max(1.0, 1.89999997615814208984375 * (Uniforms.shell.w + 0.12999999523162841796875));
+            float _18 = mix(1.0, spvFMul(spvFMul(1.89999997615814208984375, smoothstep(0.85000002384185791015625, 5.0, _568)), spvFAdd(0.180000007152557373046875, 0.819999992847442626953125 / spvFAdd(1.0, _568 / 24.0))), Uniforms.shell.z) / _580;
+            bool _589;
             if (Uniforms.right.w > 0.0)
             {
-                _203 = Uniforms.shell.x == 0.0;
+                _589 = Uniforms.shell.x == 0.0;
             }
             else
             {
-                _203 = false;
+                _589 = false;
             }
-            float _210;
-            if (_203)
+            float _949;
+            if (_589)
             {
-                _210 = mix(_19, spvFAdd(spvFMul(0.119999997317790985107421875, _19), spvFAdd(0.02500000037252902984619140625, spvFMul(0.910000026226043701171875, sqrt(((device float*)&velocities._m0[_162])[3] / spvFAdd(((device float*)&velocities._m0[_162])[3], 4100.0)))) / _194), Uniforms.right.w);
-            }
-            else
-            {
-                _210 = _19;
-            }
-            _211 = _210;
-        }
-        else
-        {
-            _211 = 1.0;
-        }
-        float3 _223;
-        if (Uniforms.dt != 0.0)
-        {
-            _223 = spvFSub(particles._m0[_162].xyz, velocities._m0[_162].xyz * Uniforms.dt);
-        }
-        else
-        {
-            _223 = particles._m0[_162].xyz;
-        }
-        float3 _30 = spvFSub(_223 / float3(256.0), Uniforms.center.xyz);
-        int3 _233 = int3(ceil((-Uniforms.extent.xyz) - _30));
-        int3 _236 = int3(floor(Uniforms.extent.xyz - _30));
-        int _237 = _233.z;
-        for (int _239 = _237; _239 <= _236.z; _239++)
-        {
-            int _246 = _233.y;
-            for (int _248 = _246; _248 <= _236.y; _248++)
-            {
-                int _255 = _233.x;
-                for (int _257 = _255; _257 <= _236.x; _257++)
+                float _946;
+                if (_216)
                 {
-                    float3 _31 = spvFAdd(_30, float3(float(_257), float(_248), float(_239)));
-                    float _279;
-                    if (Uniforms.extent.w < 0.0)
+                    _946 = as_type<float>(velocities._m0[(_204 + 12u) >> 2u]);
+                }
+                else
+                {
+                    float3 _603 = _215 - Uniforms.spin.xyz;
+                    float3 _607 = _603 - (rint(_603 * float3(0.00390625)) * 256.0);
+                    float _945;
+                    if (dot(_607, _607) < 196.0)
                     {
-                        _279 = length(_31);
-                    }
-                    else
-                    {
-                        _279 = abs(dot(_31, Uniforms.normal.xyz));
-                    }
-                    if (_279 >= Uniforms.center.w)
-                    {
-                        continue;
-                    }
-                    float _34 = spvFSub(1.0, smoothstep(spvFMul(0.699999988079071044921875, Uniforms.center.w), Uniforms.center.w, _279));
-                    bool _291;
-                    if (_183)
-                    {
-                        _291 = Uniforms.shell.x == 0.0;
-                    }
-                    else
-                    {
-                        _291 = false;
-                    }
-                    float _313;
-                    if (_291)
-                    {
-                        float _35 = spvFMul(_279, Uniforms.shell.y);
-                        _313 = spvFMul(_34, spvFMul(_211, exp2(spvFMul(-_35, _35))));
-                    }
-                    else
-                    {
-                        float _312;
-                        if (_183)
+                        float3 _612 = _215 * 4.0;
+                        uint _615 = Uniforms.densityStart + 16777216u;
+                        uint3 _617 = uint3(floor(_612));
+                        float3 _618 = fract(_612);
+                        uint3 _619 = _617 & uint3(127u);
+                        uint _626 = _619.x + (128u * (_619.y + (128u * _619.z)));
+                        bool _627 = Uniforms.stride == 12u;
+                        float _651;
+                        if (_627)
                         {
-                            float _41 = spvFMul(spvFSub(_279, Uniforms.shell.x), Uniforms.shell.y);
-                            _312 = spvFMul(_211, spvFAdd(spvFMul(0.12999999523162841796875, _34), spvFMul(spvFMul(Uniforms.shell.w, spvFMul(exp2(spvFMul(-_41, _41)), spvFSub(1.0, smoothstep(spvFAdd(Uniforms.shell.x, spvFMul(0.699999988079071044921875, spvFSub(Uniforms.center.w, Uniforms.shell.x))), Uniforms.center.w, _279)))), mix(0.25, 1.0, abs(dot(_31, Uniforms.normal.xyz)) / precise::max(0.001000000047497451305389404296875, _279)))));
+                            _651 = as_type<float>(field._m0[_615 + _626]);
                         }
                         else
                         {
-                            _312 = _34;
+                            uint _635 = 2u * _626;
+                            float _638 = float(field._m0[_635]);
+                            float _650;
+                            if (Uniforms.count > 128000000u)
+                            {
+                                _650 = _638 + (4294967296.0 * float(field._m0[_635 + 1u]));
+                            }
+                            else
+                            {
+                                _650 = _638;
+                            }
+                            _651 = _650;
                         }
-                        _313 = _312;
+                        float3 _652 = float3(1.0) - _618;
+                        float _653 = _652.x;
+                        float _654 = _652.y;
+                        float _655 = _653 * _654;
+                        float _656 = _652.z;
+                        uint3 _660 = (_617 + uint3(1u, 0u, 0u)) & uint3(127u);
+                        uint _667 = _660.x + (128u * (_660.y + (128u * _660.z)));
+                        float _691;
+                        if (_627)
+                        {
+                            _691 = as_type<float>(field._m0[_615 + _667]);
+                        }
+                        else
+                        {
+                            uint _671 = 2u * _667;
+                            float _674 = float(field._m0[_671]);
+                            float _686;
+                            if (Uniforms.count > 128000000u)
+                            {
+                                _686 = _674 + (4294967296.0 * float(field._m0[_671 + 1u]));
+                            }
+                            else
+                            {
+                                _686 = _674;
+                            }
+                            _691 = _686;
+                        }
+                        float _692 = _618.x;
+                        float _693 = _692 * _654;
+                        uint3 _698 = (_617 + uint3(0u, 1u, 0u)) & uint3(127u);
+                        uint _705 = _698.x + (128u * (_698.y + (128u * _698.z)));
+                        float _729;
+                        if (_627)
+                        {
+                            _729 = as_type<float>(field._m0[_615 + _705]);
+                        }
+                        else
+                        {
+                            uint _709 = 2u * _705;
+                            float _712 = float(field._m0[_709]);
+                            float _724;
+                            if (Uniforms.count > 128000000u)
+                            {
+                                _724 = _712 + (4294967296.0 * float(field._m0[_709 + 1u]));
+                            }
+                            else
+                            {
+                                _724 = _712;
+                            }
+                            _729 = _724;
+                        }
+                        float _730 = _618.y;
+                        float _731 = _653 * _730;
+                        uint3 _736 = (_617 + uint3(1u, 1u, 0u)) & uint3(127u);
+                        uint _743 = _736.x + (128u * (_736.y + (128u * _736.z)));
+                        float _767;
+                        if (_627)
+                        {
+                            _767 = as_type<float>(field._m0[_615 + _743]);
+                        }
+                        else
+                        {
+                            uint _747 = 2u * _743;
+                            float _750 = float(field._m0[_747]);
+                            float _762;
+                            if (Uniforms.count > 128000000u)
+                            {
+                                _762 = _750 + (4294967296.0 * float(field._m0[_747 + 1u]));
+                            }
+                            else
+                            {
+                                _762 = _750;
+                            }
+                            _767 = _762;
+                        }
+                        float _768 = _692 * _730;
+                        uint3 _773 = (_617 + uint3(0u, 0u, 1u)) & uint3(127u);
+                        uint _780 = _773.x + (128u * (_773.y + (128u * _773.z)));
+                        float _804;
+                        if (_627)
+                        {
+                            _804 = as_type<float>(field._m0[_615 + _780]);
+                        }
+                        else
+                        {
+                            uint _784 = 2u * _780;
+                            float _787 = float(field._m0[_784]);
+                            float _799;
+                            if (Uniforms.count > 128000000u)
+                            {
+                                _799 = _787 + (4294967296.0 * float(field._m0[_784 + 1u]));
+                            }
+                            else
+                            {
+                                _799 = _787;
+                            }
+                            _804 = _799;
+                        }
+                        float _805 = _618.z;
+                        uint3 _810 = (_617 + uint3(1u, 0u, 1u)) & uint3(127u);
+                        uint _817 = _810.x + (128u * (_810.y + (128u * _810.z)));
+                        float _841;
+                        if (_627)
+                        {
+                            _841 = as_type<float>(field._m0[_615 + _817]);
+                        }
+                        else
+                        {
+                            uint _821 = 2u * _817;
+                            float _824 = float(field._m0[_821]);
+                            float _836;
+                            if (Uniforms.count > 128000000u)
+                            {
+                                _836 = _824 + (4294967296.0 * float(field._m0[_821 + 1u]));
+                            }
+                            else
+                            {
+                                _836 = _824;
+                            }
+                            _841 = _836;
+                        }
+                        uint3 _846 = (_617 + uint3(0u, 1u, 1u)) & uint3(127u);
+                        uint _853 = _846.x + (128u * (_846.y + (128u * _846.z)));
+                        float _877;
+                        if (_627)
+                        {
+                            _877 = as_type<float>(field._m0[_615 + _853]);
+                        }
+                        else
+                        {
+                            uint _857 = 2u * _853;
+                            float _860 = float(field._m0[_857]);
+                            float _872;
+                            if (Uniforms.count > 128000000u)
+                            {
+                                _872 = _860 + (4294967296.0 * float(field._m0[_857 + 1u]));
+                            }
+                            else
+                            {
+                                _872 = _860;
+                            }
+                            _877 = _872;
+                        }
+                        uint3 _882 = (_617 + uint3(1u)) & uint3(127u);
+                        uint _889 = _882.x + (128u * (_882.y + (128u * _882.z)));
+                        float _913;
+                        if (_627)
+                        {
+                            _913 = as_type<float>(field._m0[_615 + _889]);
+                        }
+                        else
+                        {
+                            uint _893 = 2u * _889;
+                            float _896 = float(field._m0[_893]);
+                            float _908;
+                            if (Uniforms.count > 128000000u)
+                            {
+                                _908 = _896 + (4294967296.0 * float(field._m0[_893 + 1u]));
+                            }
+                            else
+                            {
+                                _908 = _896;
+                            }
+                            _913 = _908;
+                        }
+                        uint _940;
+                        do
+                        {
+                            if (Uniforms.count > 128000000u)
+                            {
+                                _940 = 1024u;
+                                break;
+                            }
+                            if (Uniforms.count > 64000000u)
+                            {
+                                _940 = 32u;
+                                break;
+                            }
+                            if (Uniforms.count > 32000000u)
+                            {
+                                _940 = 64u;
+                                break;
+                            }
+                            if (Uniforms.count > 16000000u)
+                            {
+                                _940 = 128u;
+                                break;
+                            }
+                            if (Uniforms.count > 8000000u)
+                            {
+                                _940 = 256u;
+                                break;
+                            }
+                            _940 = uint((Uniforms.count >= 4194304u) ? 512 : 1024);
+                            break;
+                        } while(false);
+                        _945 = (((((((((_655 * _656) * _651) + ((_693 * _656) * _691)) + ((_731 * _656) * _729)) + ((_768 * _656) * _767)) + ((_655 * _805) * _804)) + ((_693 * _805) * _841)) + ((_731 * _805) * _877)) + ((_768 * _805) * _913)) * (1073741824.0 / (float(Uniforms.count) * float(_940)));
                     }
-                    float _329;
-                    float3 _330;
+                    else
+                    {
+                        _945 = 0.0;
+                    }
+                    _946 = _945;
+                }
+                _949 = mix(_18, spvFAdd(spvFMul(0.119999997317790985107421875, _18), spvFAdd(0.02500000037252902984619140625, spvFMul(0.910000026226043701171875, sqrt(_946 / spvFAdd(_946, 4100.0)))) / _580), Uniforms.right.w);
+            }
+            else
+            {
+                _949 = _18;
+            }
+            _950 = _949;
+        }
+        else
+        {
+            _950 = 1.0;
+        }
+        float3 _964;
+        if (Uniforms.dt != 0.0)
+        {
+            _964 = spvFSub(_215, as_type<float3>(uint3(velocities._m0[_205], velocities._m0[_208], velocities._m0[_211])) * Uniforms.dt);
+        }
+        else
+        {
+            _964 = _215;
+        }
+        float3 _29 = spvFSub(_964 / float3(256.0), Uniforms.center.xyz);
+        int3 _974 = int3(ceil((-Uniforms.extent.xyz) - _29));
+        int3 _977 = int3(floor(Uniforms.extent.xyz - _29));
+        int _978 = _974.z;
+        for (int _980 = _978; _980 <= _977.z; _980++)
+        {
+            int _987 = _974.y;
+            for (int _989 = _987; _989 <= _977.y; _989++)
+            {
+                int _996 = _974.x;
+                for (int _998 = _996; _998 <= _977.x; _998++)
+                {
+                    float3 _30 = spvFAdd(_29, float3(float(_998), float(_989), float(_980)));
+                    float _1020;
+                    if (Uniforms.extent.w < 0.0)
+                    {
+                        _1020 = length(_30);
+                    }
+                    else
+                    {
+                        _1020 = abs(dot(_30, Uniforms.normal.xyz));
+                    }
+                    if (_1020 >= Uniforms.center.w)
+                    {
+                        continue;
+                    }
+                    float _33 = spvFSub(1.0, smoothstep(spvFMul(0.699999988079071044921875, Uniforms.center.w), Uniforms.center.w, _1020));
+                    bool _1032;
+                    if (_571)
+                    {
+                        _1032 = Uniforms.shell.x == 0.0;
+                    }
+                    else
+                    {
+                        _1032 = false;
+                    }
+                    float _1054;
+                    if (_1032)
+                    {
+                        float _34 = spvFMul(_1020, Uniforms.shell.y);
+                        _1054 = spvFMul(_33, spvFMul(_950, exp2(spvFMul(-_34, _34))));
+                    }
+                    else
+                    {
+                        float _1053;
+                        if (_571)
+                        {
+                            float _40 = spvFMul(spvFSub(_1020, Uniforms.shell.x), Uniforms.shell.y);
+                            _1053 = spvFMul(_950, spvFAdd(spvFMul(0.12999999523162841796875, _33), spvFMul(spvFMul(Uniforms.shell.w, spvFMul(exp2(spvFMul(-_40, _40)), spvFSub(1.0, smoothstep(spvFAdd(Uniforms.shell.x, spvFMul(0.699999988079071044921875, spvFSub(Uniforms.center.w, Uniforms.shell.x))), Uniforms.center.w, _1020)))), mix(0.25, 1.0, abs(dot(_30, Uniforms.normal.xyz)) / precise::max(0.001000000047497451305389404296875, _1020)))));
+                        }
+                        else
+                        {
+                            _1053 = _33;
+                        }
+                        _1054 = _1053;
+                    }
+                    float _1070;
+                    float3 _1071;
                     if (Uniforms.extent.w > 0.0)
                     {
-                        float _58 = spvFSub(dot(_31, _31), spvFMul(_279, _279));
-                        float _59 = spvFMul(Uniforms.extent.w, Uniforms.extent.w);
-                        if (_58 >= (1.5625 * _59))
+                        float _57 = spvFSub(dot(_30, _30), spvFMul(_1020, _1020));
+                        float _58 = spvFMul(Uniforms.extent.w, Uniforms.extent.w);
+                        if (_57 >= (1.5625 * _58))
                         {
                             continue;
                         }
-                        _329 = spvFMul(_313, spvFSub(1.0, smoothstep(_59, spvFMul(1.5625, _59), _58)));
-                        _330 = _31 + (Uniforms.normal.xyz * Uniforms.normal.w);
+                        _1070 = spvFMul(_1054, spvFSub(1.0, smoothstep(_58, spvFMul(1.5625, _58), _57)));
+                        _1071 = _30 + (Uniforms.normal.xyz * Uniforms.normal.w);
                     }
                     else
                     {
-                        _329 = _313;
-                        _330 = _31;
+                        _1070 = _1054;
+                        _1071 = _30;
                     }
-                    float3 _334 = _330 + Uniforms.layer.xyz;
-                    float _63 = spvFMul(_329, Uniforms.layer.w);
-                    float _344;
+                    float3 _1075 = _1071 + Uniforms.layer.xyz;
+                    float _62 = spvFMul(_1070, Uniforms.layer.w);
+                    float _1083;
                     if (Uniforms.axis != 0u)
                     {
-                        _344 = spvFMul(_63, ((device float*)&particles._m0[_162])[3]);
+                        _1083 = spvFMul(_62, _568);
                     }
                     else
                     {
-                        _344 = _63;
+                        _1083 = _62;
                     }
-                    float2 _360 = float2(float(Uniforms.width), float(Uniforms.height));
-                    float2 _363 = (float2(dot(_334, Uniforms.right.xyz), dot(_334, Uniforms.down.xyz)) + (_360 * 0.5)) - float2(0.5);
-                    bool _371;
-                    if (!any(_363 <= float2(-1.0)))
+                    float2 _1099 = float2(float(Uniforms.width), float(Uniforms.height));
+                    float2 _1102 = (float2(dot(_1075, Uniforms.right.xyz), dot(_1075, Uniforms.down.xyz)) + (_1099 * 0.5)) - float2(0.5);
+                    bool _1110;
+                    if (!any(_1102 <= float2(-1.0)))
                     {
-                        _371 = any(_363 >= _360);
+                        _1110 = any(_1102 >= _1099);
                     }
                     else
                     {
-                        _371 = true;
+                        _1110 = true;
                     }
-                    if (_371)
+                    if (_1110)
                     {
                         continue;
                     }
-                    int2 _375 = int2(floor(_363));
-                    float2 _376 = fract(_363);
-                    for (uint _378 = 0u; _378 < 4u; _378++)
+                    int2 _1114 = int2(floor(_1102));
+                    float2 _1115 = fract(_1102);
+                    for (uint _1117 = 0u; _1117 < 4u; _1117++)
                     {
-                        int2 _388 = int2(int(_378 & 1u), int(_378 >> 1u));
-                        uint2 _390 = uint2(_375 + _388);
-                        uint _391 = _390.x;
-                        bool _397;
-                        if (_391 < Uniforms.width)
+                        int2 _1127 = int2(int(_1117 & 1u), int(_1117 >> 1u));
+                        uint2 _1129 = uint2(_1114 + _1127);
+                        uint _1130 = _1129.x;
+                        bool _1136;
+                        if (_1130 < Uniforms.width)
                         {
-                            _397 = _390.y < Uniforms.height;
+                            _1136 = _1129.y < Uniforms.height;
                         }
                         else
                         {
-                            _397 = false;
+                            _1136 = false;
                         }
-                        if (_397)
+                        if (_1136)
                         {
-                            uint _406;
-                            bool _407;
-                            float2 _402 = mix(float2(1.0) - _376, _376, float2(_388));
-                            uint _425;
+                            uint _1145;
+                            bool _1146;
+                            float2 _1141 = mix(float2(1.0) - _1115, _1115, float2(_1127));
+                            uint _1164;
                             do
                             {
-                                _406 = Uniforms.count;
-                                _407 = _406 > 128000000u;
-                                if (_407)
+                                _1145 = Uniforms.count;
+                                _1146 = _1145 > 128000000u;
+                                if (_1146)
                                 {
-                                    _425 = 1024u;
+                                    _1164 = 1024u;
                                     break;
                                 }
-                                if (_406 > 64000000u)
+                                if (_1145 > 64000000u)
                                 {
-                                    _425 = 32u;
+                                    _1164 = 32u;
                                     break;
                                 }
-                                if (_406 > 32000000u)
+                                if (_1145 > 32000000u)
                                 {
-                                    _425 = 64u;
+                                    _1164 = 64u;
                                     break;
                                 }
-                                if (_406 > 16000000u)
+                                if (_1145 > 16000000u)
                                 {
-                                    _425 = 128u;
+                                    _1164 = 128u;
                                     break;
                                 }
-                                if (_406 > 8000000u)
+                                if (_1145 > 8000000u)
                                 {
-                                    _425 = 256u;
+                                    _1164 = 256u;
                                     break;
                                 }
-                                _425 = uint((_406 >= 4194304u) ? 512 : 1024);
+                                _1164 = uint((_1145 >= 4194304u) ? 512 : 1024);
                                 break;
                             } while(false);
-                            uint _430 = uint(rint(spvFMul(spvFMul(spvFMul(float(_425), _402.x), _402.y), _344)));
-                            if (_430 == 0u)
+                            uint _1169 = uint(rint(spvFMul(spvFMul(spvFMul(float(_1164), _1141.x), _1141.y), _1083)));
+                            if (_1169 == 0u)
                             {
                                 continue;
                             }
-                            uint _438 = _391 + (Uniforms.width * (_390.y + (Uniforms.axis * Uniforms.height)));
-                            uint _443;
-                            if (_407)
+                            uint _1177 = _1130 + (Uniforms.width * (_1129.y + (Uniforms.axis * Uniforms.height)));
+                            uint _1182;
+                            if (_1146)
                             {
-                                _443 = 2u * _438;
+                                _1182 = 2u * _1177;
                             }
                             else
                             {
-                                _443 = _438;
+                                _1182 = _1177;
                             }
-                            bool _446;
+                            bool _1185;
                             do
                             {
-                                _446 = _406 <= 128000000u;
-                                if (_446)
+                                _1185 = _1145 <= 128000000u;
+                                if (_1185)
                                 {
-                                    uint _450 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_443], _430, memory_order_relaxed);
+                                    uint _1189 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_1182], _1169, memory_order_relaxed);
                                     break;
                                 }
-                                uint _452 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_443], _430, memory_order_relaxed);
-                                if ((_452 + _430) < _452)
+                                uint _1191 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_1182], _1169, memory_order_relaxed);
+                                if ((_1191 + _1169) < _1191)
                                 {
-                                    uint _459 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_443 + 1u], 1u, memory_order_relaxed);
+                                    uint _1198 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_1182 + 1u], 1u, memory_order_relaxed);
                                 }
                                 break;
                             } while(false);
-                            bool _466;
+                            bool _1205;
                             if (Uniforms.style.x > 0.0)
                             {
-                                _466 = Uniforms.axis == 0u;
+                                _1205 = Uniforms.axis == 0u;
                             }
                             else
                             {
-                                _466 = false;
+                                _1205 = false;
                             }
-                            if (_466)
+                            if (_1205)
                             {
-                                float _475 = dot(velocities._m0[_162].xyz, Uniforms.forward.xyz);
-                                float _478 = _475 / (abs(_475) + 6.0);
-                                float _503;
+                                float _1219 = dot(as_type<float3>(uint3(velocities._m0[_205], velocities._m0[_208], velocities._m0[_211])), Uniforms.forward.xyz);
+                                float _1222 = _1219 / (abs(_1219) + 6.0);
+                                float _1245;
                                 if (Uniforms.spin.w > 0.0)
                                 {
-                                    float3 _489 = particles._m0[_162].xyz - Uniforms.spin.xyz;
-                                    _503 = _478 * (1.0 - (Uniforms.spin.w * (1.0 - smoothstep(0.800000011920928955078125, 1.10000002384185791015625, length(_489 - (rint(_489 * float3(0.00390625)) * 256.0)) * Uniforms.forward.w))));
+                                    float3 _1231 = _215 - Uniforms.spin.xyz;
+                                    _1245 = _1222 * (1.0 - (Uniforms.spin.w * (1.0 - smoothstep(0.800000011920928955078125, 1.10000002384185791015625, length(_1231 - (rint(_1231 * float3(0.00390625)) * 256.0)) * Uniforms.forward.w))));
                                 }
                                 else
                                 {
-                                    _503 = _478;
+                                    _1245 = _1222;
                                 }
-                                float _505 = ((device float*)&particles._m0[_162])[3];
-                                uint _510 = _438 + (Uniforms.width * Uniforms.height);
-                                uint _515;
-                                if (_407)
+                                uint _1250 = _1177 + (Uniforms.width * Uniforms.height);
+                                uint _1255;
+                                if (_1146)
                                 {
-                                    _515 = 2u * _510;
+                                    _1255 = 2u * _1250;
                                 }
                                 else
                                 {
-                                    _515 = _510;
+                                    _1255 = _1250;
                                 }
-                                float _516 = float(_430);
-                                uint _521 = uint(rint(_516 * (0.5 + (0.5 * _503))));
+                                float _1256 = float(_1169);
+                                uint _1261 = uint(rint(_1256 * (0.5 + (0.5 * _1245))));
                                 do
                                 {
-                                    if (_446)
+                                    if (_1185)
                                     {
-                                        uint _527 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_515], _521, memory_order_relaxed);
+                                        uint _1267 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_1255], _1261, memory_order_relaxed);
                                         break;
                                     }
-                                    uint _529 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_515], _521, memory_order_relaxed);
-                                    if ((_529 + _521) < _529)
+                                    uint _1269 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_1255], _1261, memory_order_relaxed);
+                                    if ((_1269 + _1261) < _1269)
                                     {
-                                        uint _536 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_515 + 1u], 1u, memory_order_relaxed);
+                                        uint _1276 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_1255 + 1u], 1u, memory_order_relaxed);
                                     }
                                     break;
                                 } while(false);
-                                uint _539 = _438 + ((2u * Uniforms.width) * Uniforms.height);
-                                uint _544;
-                                if (_407)
+                                uint _1279 = _1177 + ((2u * Uniforms.width) * Uniforms.height);
+                                uint _1284;
+                                if (_1146)
                                 {
-                                    _544 = 2u * _539;
+                                    _1284 = 2u * _1279;
                                 }
                                 else
                                 {
-                                    _544 = _539;
+                                    _1284 = _1279;
                                 }
-                                uint _549 = uint(rint(_516 * fast::clamp(log2(1.0 + precise::max(0.0, _505)) * 0.083333335816860198974609375, 0.0, 1.0)));
+                                uint _1289 = uint(rint(_1256 * fast::clamp(log2(1.0 + precise::max(0.0, _568)) * 0.083333335816860198974609375, 0.0, 1.0)));
                                 do
                                 {
-                                    if (_446)
+                                    if (_1185)
                                     {
-                                        uint _555 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_544], _549, memory_order_relaxed);
+                                        uint _1295 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_1284], _1289, memory_order_relaxed);
                                         break;
                                     }
-                                    uint _557 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_544], _549, memory_order_relaxed);
-                                    if ((_557 + _549) < _557)
+                                    uint _1297 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_1284], _1289, memory_order_relaxed);
+                                    if ((_1297 + _1289) < _1297)
                                     {
-                                        uint _564 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_544 + 1u], 1u, memory_order_relaxed);
+                                        uint _1304 = atomic_fetch_add_explicit((device atomic_uint*)&field._m0[_1284 + 1u], 1u, memory_order_relaxed);
                                     }
                                     break;
                                 } while(false);

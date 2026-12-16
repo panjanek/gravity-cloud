@@ -534,23 +534,24 @@ partial class ConfigWindow
         // The popup is modal to the config window. Clicks outside dismiss it.
         targets.Clear();
         bool glass = s.Web?.Glass == true;
-        var box = SKRect.Create(181, 347, 191, 12 + 35 * counts.Length + (glass ? 30 : 0));
+        int row = glass ? 30 : 35;
+        var box = SKRect.Create(181, 347, 191, 12 + row * counts.Length + (glass ? 30 : 0));
         Fill(new SKColor(0, 0, 0, 100));
         c.DrawRoundRect(SKRect.Create(177, 351, 199, box.Height + 4), 10, 10, paint);
         Fill(Tile);
         c.DrawRoundRect(box, 9, 9, paint);
         Stroke(Line);
         c.DrawRoundRect(box, 9, 9, paint);
-        if (glass) Text("512M needs ~16 GiB on GPU", 192, box.Bottom - 13, 12, Muted);
+        if (glass) Text("1B needs ~23 GiB on GPU", 192, box.Bottom - 13, 12, Muted);
         for (int i = 0; i < counts.Length; ++i)
         {
-            float y = 353 + i*35;
-            Target t = new(Control.CountOption, SKRect.Create(186, y, 181, 35), counts[i]);
+            float y = 353 + i*row;
+            Target t = new(Control.CountOption, SKRect.Create(186, y, 181, row), counts[i]);
             targets.Add(t);
             if (i == selected || t == hover) { Fill(t == hover ? Line : Active); c.DrawRoundRect(t.Box, 6, 6, paint); }
             bool current = count == counts[i];
-            Text(counts[i].ToString("N0"), 196, y+23, 15, current ? Accent : Ink, current);
-            if (current) Icon(Check, 349, y+17, 18, Accent);
+            Text(counts[i].ToString("N0"), 196, y+row/2+6, 15, current ? Accent : Ink, current);
+            if (current) Icon(Check, 349, y+row/2, 18, Accent);
         }
     }
 }

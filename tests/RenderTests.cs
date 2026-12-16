@@ -21,19 +21,22 @@ public sealed class RenderTests
 
     RenderRequest Job(params string[] args) => RenderRequest.Parse(["render", "--out", Folder, ..args]);
 
-    [TestCase("web")]
-    [TestCase("galaxy")]
-    public void LargestGlassJobRoundTripsWithBoundedUpload(string mode)
+    [TestCase("web", 512_000_000)]
+    [TestCase("galaxy", 512_000_000)]
+    [TestCase("web", WebSettings.Billion)]
+    [TestCase("galaxy", WebSettings.Billion)]
+    public void LargestGlassJobRoundTripsWithBoundedUpload(string mode, int count)
     {
-        var job = Job("--mode", mode, "--n", "512000000", "--dry-run");
+        var job = Job("--mode", mode, "--n", count.ToString(), "--dry-run");
         File.WriteAllText(JobPath, job.Config.Serialize());
         var web = Job("--config", JobPath).Options.Web!;
-        Assert.That(web.Count, Is.EqualTo(512_000_000));
+        Assert.That(web.Count, Is.EqualTo(count));
         Assert.That(web.Glass, Is.True);
         Assert.That(web.UploadCount, Is.EqualTo(500_000));
         Assert.That(web.Galaxy != null, Is.EqualTo(mode == "galaxy"));
         Assert.Throws<ArgumentException>(() => Job("--config", JobPath, "--layout", "lattice"));
         Assert.Throws<ArgumentException>(() => Job("--config", JobPath, "--n", "512000001"));
+        Assert.Throws<ArgumentException>(() => Job("--config", JobPath, "--n", "1000000001"));
     }
 
     [TestCase("web")]
@@ -267,6 +270,23 @@ public sealed class RenderTests
         Assert.Throws<ArgumentException>(() => new CameraPath(Job("--config", JobPath), 3));
         File.WriteAllText(JobPath, """{"camera":{"keyframes":[{"time":0,"shellRadius":0}]}}""");
         Assert.Throws<ArgumentException>(() => new CameraPath(Job("--config", JobPath, "--mode", "web", "--view", "shell"), 3));
+    }
+
+    [Test]
+    public void LargeGlassResumeRejectsEarlierParticleOrdering()
+    {
+        var job = Job("--mode","web","--n","16000000","--duration","1","--fps","2");
+        var timeline = new Timeline(job);
+        using (var files = new Sequence(job,timeline,"direct3d12")) files.Save("preview");
+        var resume = Job("--config",Path.Combine(Folder,"config.json"),"--resume");
+        using (var files = new Sequence(resume,timeline,"direct3d12")) files.Save("preview");
+        string path = Path.Combine(Folder,"manifest.json");
+        var manifest = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!;
+        var old = (job.Config with { Output = new(), Backend = "direct3d12" }).Serialize();
+        manifest["fingerprint"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(old)));
+        File.WriteAllText(path,manifest.ToJsonString());
+        Assert.Throws<IOException>(() => new Sequence(resume,timeline,"direct3d12"));
     }
 
     [Test]

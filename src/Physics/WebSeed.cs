@@ -3,12 +3,12 @@ using System.Runtime.InteropServices;
 
 namespace GravityCloud;
 
-// One constant-buffer register. Offsets into GPU buffers are always local
-// to this range, even when the global array exceeds 4 GiB.
-[StructLayout(LayoutKind.Sequential, Size = 16)]
-readonly record struct ParticleRange(int First, int Length)
+// The first three words of a constant-buffer register. Offsets are local
+// to this range even when the total state exceeds 4 GiB.
+[StructLayout(LayoutKind.Sequential)]
+readonly record struct ParticleRange(int First, int Length, uint Stride = 16)
 {
-    public uint Bytes => checked((uint)Length * 16);
+    public uint Bytes => checked((uint)Length * Stride);
 }
 
 sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.DefaultContrast,
@@ -21,9 +21,18 @@ sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.Def
     public static readonly int[] Meshes = [128, 256];
     public static readonly int[] Fields = [64, 128, 256];
     public static readonly int[] LatticeCounts = [262144, 1000000, 2097152, 4096000, 8000000];
-    public static readonly int[] Counts = [.. LatticeCounts, 16_000_000, 32_000_000, 64_000_000, 128_000_000, 256_000_000, 512_000_000];
+    public const int Billion = 1_000_000_000;
+    public static readonly int[] Counts = [.. LatticeCounts, 16_000_000, 32_000_000, 64_000_000, 128_000_000, 256_000_000, 512_000_000, Billion];
     public static readonly int[] Resolutions = [256, 512, 1024, 2048];
-    public int UploadCount => Count > 8_000_000 ? 500_000 : Count;
+    // At 1B, keep all six float components but cache light on the mesh.
+    // Internal overrides let small GPU tests exercise the production layout.
+    internal bool? CompactOverride { get; init; }
+    internal bool Compact => CompactOverride ?? (Count >= Billion);
+    internal uint Stride => Compact ? 12u : 16u;
+    public int UploadCount => Count > 8_000_000 || Compact ? Math.Min(500_000, Count) : Count;
+    public bool StreamGlass => Glass && UploadCount < Count;
+    public long StateBytes => (long)Count * 2 * Stride;
+    public long InitialBytes => StateBytes + UploadCount * 2L * Stride + (ScratchWords + DensityWords) * 4L;
     // Keep individual dispatches short on integrated GPUs. Existing single-pair
     // presets keep their layout. Recompute the size when the UI changes Count.
     internal int? BufferLimit { get; init; }
@@ -33,14 +42,16 @@ sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.Def
     {
         // Rotation reduces groups of 128 in global particle order.
         int limit = ParticlesPerBuffer;
-        if (limit <= 0 || limit % 128 != 0 || limit > uint.MaxValue / 16)
+        if (limit <= 0 || limit % 128 != 0 || limit > uint.MaxValue / Stride)
             throw new ArgumentOutOfRangeException(nameof(BufferLimit));
         for (int first = 0; first < Count; first += limit)
-            yield return new(first, Math.Min(Count - first, limit));
+            yield return new(first, Math.Min(Count - first, limit), Stride);
     }
 
     public uint ScratchWords => Math.Max(5u * (uint)(Mesh * Mesh * Mesh),
         Galaxy == null ? 0u : 2048u + 4 * (((uint)Count + 127) / 128));
+    // The light grids must survive histogram clears and local mesh solves.
+    public uint DensityWords => Compact ? (uint)(Mesh*Mesh*Mesh + (Galaxy?.Refine == true ? 128*128*128 : 0)) : 0;
     // Must match wideSums() in web.comp.hlsl. The FFT already has two words per cell.
     public uint HistogramWordsPerChannel => Count > 128_000_000 ? 2u : 1u;
 
@@ -60,6 +71,24 @@ sealed record WebSettings(int Count, int Seed, double Contrast = WebSettings.Def
 
 static class WebSeed
 {
+    internal const int GlassRun = 16_000_000;
+    const int Bins = 32, BinWidth = WebSettings.GlassMesh / Bins;
+    static int Bin(Vector3 p) => (int)p.X / BinWidth + Bins * ((int)p.Y / BinWidth + Bins * ((int)p.Z / BinWidth));
+
+    // Pre-sort independent runs before all 40 relaxation passes. No whole
+    // glass, second GPU download or global permutation is needed afterwards.
+    internal static void SortedRandom(Random random, Span<Vector3> input, Span<Vector3> sorted)
+    {
+        int[] offsets = new int[Bins * Bins * Bins + 1];
+        foreach (ref var point in input)
+        {
+            point = new Vector3(random.NextSingle(), random.NextSingle(), random.NextSingle()) * WebSettings.GlassMesh;
+            offsets[Bin(point) + 1]++;
+        }
+        for (int i = 1; i < offsets.Length; i++) offsets[i] += offsets[i - 1];
+        foreach (var point in input) sorted[offsets[Bin(point)]++] = point;
+    }
+
     // Each resolution inherits the phases of all modes inside the previous
     // cutoff. Compare the same filaments as shorter waves are introduced.
     static int Id(int x, int y, int z, int size) =>
@@ -201,9 +230,7 @@ static class WebSeed
     internal delegate void ReadBlock(int offset, Span<Vector4> points);
     internal static Vector3[] OrderGlass(int count, Vector4[] scratch, ReadBlock read)
     {
-        const int bins = 32, width = WebSettings.GlassMesh / bins;
-        static int Bin(Vector4 p) => (int)p.X / width + bins * ((int)p.Y / width + bins * ((int)p.Z / width));
-        int[] offsets = new int[bins * bins * bins + 1];
+        int[] offsets = new int[Bins * Bins * Bins + 1];
         // Two sequential scans avoid a second full copy of the positions.
         // When the whole glass fits, reuse the first download for both passes.
         var sorted = new Vector3[count];
@@ -216,9 +243,9 @@ static class WebSeed
                 var block = scratch.AsSpan(0, Math.Min(count - first, scratch.Length));
                 if (pass == 0 || count > scratch.Length) read(first, block);
                 if (pass == 0)
-                    foreach (var p in block) offsets[Bin(p) + 1]++;
+                    foreach (var p in block) offsets[Bin(p.AsVector3()) + 1]++;
                 else
-                    foreach (var p in block) sorted[offsets[Bin(p)]++] = p.AsVector3() / WebSettings.GlassMesh;
+                    foreach (var p in block) sorted[offsets[Bin(p.AsVector3())]++] = p.AsVector3() / WebSettings.GlassMesh;
             }
         }
         return sorted;
@@ -233,14 +260,16 @@ static class WebSeed
         return bodies;
     }
 
-    internal static void Fill(WebSettings settings, Vector3[]? glass, Vector3[] field, int first, Vector4[] bodies)
+    internal static void Fill(WebSettings settings, Vector3[]? glass, Vector3[] field, int first, Vector4[] bodies,
+                              int glassStart = 0)
     {
         int n = settings.Count, side = (int)Math.Round(Math.Cbrt(n));
-        if (settings.Glass ? glass?.Length != n : glass != null || side * side * side != n)
-            throw new ArgumentException("Initial particle layout does not match the web settings.");
         int size = settings.Field;
         int stride = bodies.Length / 2;
         int length = Math.Min(n - first, stride);
+        if (settings.Glass ? glass == null || glassStart < 0 || glassStart > first || first - glassStart + length > glass.Length
+                           : glass != null || side * side * side != n)
+            throw new ArgumentException("Initial particle layout does not match the web settings.");
         int mesh = settings.Mesh;
         float velocityScale = mesh * (float)Math.Exp(-settings.StepSize / 2);
         const int block = 8192;
@@ -249,7 +278,7 @@ static class WebSeed
             for (int j = row * block; j < Math.Min(length, (row + 1) * block); j++)
             {
                 int i = first + j;
-                var q = glass?[i] ?? new Vector3(i % side + 0.5f, (i / side) % side + 0.5f, i / (side * side) + 0.5f) / side;
+                var q = glass?[i - glassStart] ?? new Vector3(i % side + 0.5f, (i / side) % side + 0.5f, i / (side * side) + 0.5f) / side;
                 Vector3 a = q * size;
                 int x = (int)a.X, y = (int)a.Y, z = (int)a.Z;
                 Vector3 Plane(int k) => Vector3.Lerp(

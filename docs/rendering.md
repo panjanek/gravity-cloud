@@ -82,7 +82,7 @@ Non-classic palettes mix subpixel points, a 3×3 fine layer, a 13×13 diffuse la
 
 **Frame blend** (`temporalSmoothing`, `0–1`, default `0`) works with all five palettes. At 1, each image averages the current and previous unfiltered frames. At 0, there is no blending. The first frame always stands alone. Preview and resume render the preceding frame when needed without saving it. The HUD is drawn after blending. This filter is independent of the reserved `motionBlur` setting.
 
-Glass supports 16M, 32M, 64M, 128M, 256M and 512M particles. Lattice uses perfect cubes through 8M. The [Retribution example](../examples/retribution-32m-720p.json) uses 32M particles with the 128³ gravity mesh, 64³ initial field, local gravity refinement and a continuous orbit. To preview the same seven timestamps at 720p, then render the remaining frames, run
+Glass supports 16M, 32M, 64M, 128M, 256M, 512M and 1B particles. Lattice uses perfect cubes through 8M. The [Retribution example](../examples/retribution-32m-720p.json) uses 32M particles with the 128³ gravity mesh, 64³ initial field, local gravity refinement and a continuous orbit. To preview the same seven timestamps at 720p, then render the remaining frames, run
 
 ```sh
 dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --preview-frames 150,905,1590,1985,2662,3290,4550
@@ -100,7 +100,7 @@ dotnet run -c Release --project cli -- render --config examples/retribution-32m-
 
 The [128M preset](../examples/retribution-128m-local-1080p.json) uses Glass, Adaptive and Shell at 1920 × 1080. The exposure increase starts at 2 seconds, reaches 12% at 7 seconds and 22% at 21 seconds. It holds through 48 seconds and eases back to the original curve by 1:04. Camera motion, halo spin, strong local damping and close-up lighting follow the 64M film. The exposure adjustments live in this preset's camera keys. Changing particle count by itself preserves the exposure of other jobs.
 
-The two particle arrays each require a 2,048,000,000-byte GPU buffer. Plan for about 4 GiB of GPU memory plus headroom for the driver and 1.54 GB of temporary sorted glass on the CPU. The full sequence contains 4,770 PNGs. Choose a drive with enough free space and pass the same `--out` directory to both commands to reuse previews. Even a single late frame requires replaying the simulation from the start.
+The two particle arrays each require a 2,048,000,000-byte GPU buffer. Plan for about 4 GiB of GPU memory plus headroom for the driver and CPU staging. The full sequence contains 4,770 PNGs. Choose a drive with enough free space and pass the same `--out` directory to both commands to reuse previews. Even a single late frame requires replaying the simulation from the start.
 
 ```sh
 dotnet run -c Release --project cli -- render --config examples/retribution-128m-local-1080p.json --preview-frames 150,450,905,1350,1590,1800
@@ -116,7 +116,7 @@ dotnet run -c Release --project cli -- render --config examples/retribution-128m
 dotnet run -c Release --project cli -- render --config examples/retribution-128m-local-1080p.json --n 256000000 --size 3840x2160 --preview-frames 900,1500,2445,4040,4769 --out renders/retribution-256m-4k
 ```
 
-Use a 64-bit process and a GPU backend that supports two 4,096,000,000-byte storage buffers. The buffers together use 7.63 GiB. Glass sorting temporarily needs 2.86 GiB of system RAM. The 4K Adaptive histogram uses 192 MiB of shared scratch space with this preset. Leave headroom for the driver, render targets, readback and operating system. On an integrated GPU these allocations draw from the same physical memory.
+Use a 64-bit process and a GPU backend that supports two 4,096,000,000-byte storage buffers. The buffers together use 7.63 GiB. The 4K Adaptive histogram uses 192 MiB of shared scratch space with this preset. Leave headroom for the driver, render targets, readback and operating system. On an integrated GPU these allocations draw from the same physical memory.
 
 ### Preview Retribution at 512M
 
@@ -127,7 +127,19 @@ dotnet run -c Release --project cli -- render --config examples/retribution-128m
 dotnet run -c Release --project cli -- render --config examples/retribution-128m-local-1080p.json --n 512000000 --size 3840x2160 --preview-frames 900,1500,2445,2850,4040,4769 --out renders/retribution-512m-4k
 ```
 
-The eight groups of 64M particles each have a position buffer and a velocity buffer. Together the sixteen buffers require 15.26 GiB of GPU memory. Glass sorting temporarily needs a further 5.72 GiB of system RAM. Leave headroom for the operating system, driver, mesh, render targets and readback. On an integrated GPU, both allocations use system RAM. Use `--dry-run` to validate settings without allocating GPU memory.
+The eight groups of 64M particles each have a position buffer and a velocity buffer. Together the sixteen buffers require 15.26 GiB of GPU memory. Use `--dry-run` to validate settings without allocating GPU memory.
+
+### Preview Retribution at 1B
+
+The viewer and CLI accept `1000000000` for Web or Galaxy with Glass. The following command keeps the Retribution timeline, Shell camera, Adaptive palette, gradual halo rotation and strong local damping. It writes three 4K PNGs. A late preview still needs every preceding gravity step.
+
+```sh
+dotnet run -c Release --project cli -- render --config examples/retribution-128m-local-1080p.json --n 1000000000 --size 3840x2160 --preview-frames 0,450,900 --out renders/retribution-1b-4k
+```
+
+Each particle keeps six 32-bit floats across a pair of GPU buffers. The 32 buffers total 22.35 GiB. At 4K with a 128³ mesh and refinement, allow another 192 MiB for the histogram and 16 MiB for light grids, plus driver, image and operating system headroom. The CLI reports initial mesh, particle and upload storage. Actual peak use depends on the backend, output and other applications.
+
+Above 8M, two temporary sorting arrays use at most 384 MB combined. Sorting now precedes glass relaxation, which changes the sampling order for halo tracking. Start a new output folder for large glass jobs made with earlier builds. The CLI rejects incompatible manifests on `--resume`.
 
 ### Render the 64M Retribution movie
 

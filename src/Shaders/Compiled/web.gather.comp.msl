@@ -3,9 +3,9 @@
 
 using namespace metal;
 
-struct type_RWStructuredBuffer_v4float
+struct type_RWByteAddressBuffer
 {
-    float4 _m0[1];
+    uint _m0[1];
 };
 
 struct type_RWStructuredBuffer_uint
@@ -21,35 +21,37 @@ struct type_Uniforms
     float decay;
     uint firstParticle;
     uint batchCount;
-    uint2 padding;
+    uint stride;
+    uint densityStart;
     float4 meshOffset;
 };
 
-kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWStructuredBuffer_v4float& particles [[buffer(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+kernel void main0(constant type_Uniforms& Uniforms [[buffer(0)]], device type_RWStructuredBuffer_uint& field [[buffer(1)]], device type_RWByteAddressBuffer& particles [[buffer(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
 {
     do
     {
-        uint _45 = gl_GlobalInvocationID.x * Uniforms.axis;
-        bool _55;
-        if (_45 >= Uniforms.firstParticle)
+        uint _43 = gl_GlobalInvocationID.x * Uniforms.axis;
+        bool _53;
+        if (_43 >= Uniforms.firstParticle)
         {
-            _55 = (_45 - Uniforms.firstParticle) >= Uniforms.batchCount;
+            _53 = (_43 - Uniforms.firstParticle) >= Uniforms.batchCount;
         }
         else
         {
-            _55 = true;
+            _53 = true;
         }
-        if (_55)
+        if (_53)
         {
             break;
         }
-        float4 _60 = particles._m0[_45 - Uniforms.firstParticle];
-        uint4 _61 = as_type<uint4>(_60);
-        uint _63 = 4u * gl_GlobalInvocationID.x;
-        field._m0[_63] = _61.x;
-        field._m0[_63 + 1u] = _61.y;
-        field._m0[_63 + 2u] = _61.z;
-        field._m0[_63 + 3u] = _61.w;
+        uint _60 = ((_43 - Uniforms.firstParticle) * Uniforms.stride) >> 2u;
+        uint _65 = particles._m0[_60 + 1u];
+        uint _68 = particles._m0[_60 + 2u];
+        uint _69 = 4u * gl_GlobalInvocationID.x;
+        field._m0[_69] = particles._m0[_60];
+        field._m0[_69 + 1u] = _65;
+        field._m0[_69 + 2u] = _68;
+        field._m0[_69 + 3u] = 1065353216u;
         break;
     } while(false);
 }

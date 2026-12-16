@@ -36,6 +36,7 @@ unsafe sealed partial class WebMesh : IDisposable
     WebAppearance? previous;
     public WebAppearance Appearance { get; set; } = WebAppearance.Live;
     uint capacity;
+    uint DensityStart => capacity - Settings.DensityWords;
     bool densityReady;
     public WebSettings Settings { get; private set; }
     public long Step { get; private set; }
@@ -47,6 +48,7 @@ unsafe sealed partial class WebMesh : IDisposable
         public uint Count, Axis;
         public float Dt, Decay;
         public ParticleRange Range;
+        public uint DensityStart;
         public Vector4 Center, Right, Down, Normal, Extent;
         public uint Width, Height;
         public float DensityScale, Exposure;
@@ -74,7 +76,7 @@ unsafe sealed partial class WebMesh : IDisposable
             }
             SDL_GPUTransferBufferCreateInfo upload = new()
             {
-                size = (uint)BlockSize * 32,
+                size = (uint)BlockSize * 2 * settings.Stride,
                 usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD
             };
             initial = Need(SDL_CreateGPUTransferBuffer(gpu, &upload));
@@ -160,11 +162,13 @@ unsafe sealed partial class WebMesh : IDisposable
 
     void EnsureCapacity(uint words)
     {
+        words = checked(words + Settings.DensityWords);
         if (words <= capacity) return;
         var next = Buffer(checked(words * 4));
         if (field != null) SDL_ReleaseGPUBuffer(gpu, field);
         field = next;
         capacity = words;
+        if (Settings.Compact) densityReady = fineDensityReady = false;
     }
 
     void Stage(Vector4[] seed)
@@ -172,7 +176,12 @@ unsafe sealed partial class WebMesh : IDisposable
         if (seed.Length != 2 * BlockSize) throw new ArgumentException("Incorrect particle upload size.");
         nint mapped = SDL_MapGPUTransferBuffer(gpu, initial, false);
         Check(mapped != 0);
-        seed.CopyTo(new Span<Vector4>((void*)mapped, seed.Length));
+        if (Settings.Compact)
+        {
+            var packed = new Span<Vector3>((void*)mapped, seed.Length);
+            for (int i = 0; i < seed.Length; i++) packed[i] = seed[i].AsVector3();
+        }
+        else seed.CopyTo(new Span<Vector4>((void*)mapped, seed.Length));
         SDL_UnmapGPUTransferBuffer(gpu, initial);
     }
 
@@ -184,22 +193,22 @@ unsafe sealed partial class WebMesh : IDisposable
             ref var batch = ref batches[(first + sent) / Settings.ParticlesPerBuffer];
             int offset = first + sent - batch.Range.First;
             int n = Math.Min(length - sent, batch.Range.Length - offset);
-            UploadPair(initial, BlockSize, offset, n, batch.Positions, batch.Velocities, sent);
+            UploadPair(initial, BlockSize, offset, n, batch.Positions, batch.Velocities, sent, batch.Range.Stride);
             sent += n;
         }
     }
 
     // Each staging buffer holds two equal-size arrays, including any padding
     // after the last partial block. Both destinations start at the same index.
-    void UploadPair(SDL_GPUTransferBuffer* upload, int stride, int first, int count,
-                    SDL_GPUBuffer* positionBuffer, SDL_GPUBuffer* velocityBuffer, int sourceOffset = 0)
+    void UploadPair(SDL_GPUTransferBuffer* upload, int capacityPerArray, int first, int count,
+                    SDL_GPUBuffer* positionBuffer, SDL_GPUBuffer* velocityBuffer, int sourceOffset = 0, uint stride = 16)
     {
         var cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
         var copy = Need(SDL_BeginGPUCopyPass(cmd));
-        SDL_GPUTransferBufferLocation src = new() { transfer_buffer = upload, offset = (uint)sourceOffset * 16 };
-        SDL_GPUBufferRegion dst = new() { buffer = positionBuffer, offset = (uint)first * 16, size = (uint)count * 16 };
+        SDL_GPUTransferBufferLocation src = new() { transfer_buffer = upload, offset = (uint)sourceOffset * stride };
+        SDL_GPUBufferRegion dst = new() { buffer = positionBuffer, offset = (uint)first * stride, size = (uint)count * stride };
         SDL_UploadToGPUBuffer(copy, &src, &dst, false);
-        src.offset += (uint)stride * 16;
+        src.offset += (uint)capacityPerArray * stride;
         dst.buffer = velocityBuffer;
         SDL_UploadToGPUBuffer(copy, &src, &dst, false);
         SDL_EndGPUCopyPass(copy);
@@ -216,53 +225,62 @@ unsafe sealed partial class WebMesh : IDisposable
     void Seed(Action<int>? progress)
     {
         Vector3[]? glass = null;
-        if (Settings.Glass && !glassCache.TryGetValue(Settings.Count, out glass))
+        var block = new Vector4[2 * BlockSize];
+        if (Settings.Glass && (Settings.StreamGlass || !glassCache.TryGetValue(Settings.Count, out glass)))
         {
             // Both gravity resolutions start from the same normalized glass.
             SetMesh(WebSettings.GlassMesh);
-            if (BlockSize < Count)
+            CreateGlass(block, progress);
+            if (Settings.StreamGlass) glass = new Vector3[BlockSize];
+            else
             {
-                foreach (int key in glassCache.Keys.Where(n => n > 8_000_000).ToArray())
-                    glassCache.Remove(key);
+                glass = WebSeed.OrderGlass(Settings.Count, block, (first, points) => DownloadParticles(first, points));
+                glassCache.Add(Settings.Count, glass);
             }
-            glass = CreateGlass(progress);
-            // A forward-only movie can release the sorted glass (6.144 GB at 512M).
-            if (!offline || BlockSize == Count) glassCache.Add(Settings.Count, glass);
         }
         SetMesh((uint)Settings.Mesh);
         var displacement = WebSeed.Field(Settings.Contrast, Settings.Seed, Settings.Field);
-        var block = new Vector4[2 * BlockSize];
         int nextTail = 0;
         Span<Vector4> tail = stackalloc Vector4[2];
         for (int first = 0; first < Count; first += BlockSize)
         {
-            WebSeed.Fill(Settings, glass, displacement, first, block);
+            if (Settings.StreamGlass)
+            {
+                // Read each relaxed block once before replacing it in place.
+                int n = Math.Min(Settings.Count - first, BlockSize);
+                DownloadParticles(first, block.AsSpan(0, n));
+                for (int j = 0; j < n; j++) glass![j] = block[j].AsVector3() / WebSettings.GlassMesh;
+            }
+            WebSeed.Fill(Settings, glass, displacement, first, block, Settings.StreamGlass ? first : 0);
             Stage(block);
             UploadBlock(first);
+            if (Settings.StreamGlass && first % WebSeed.GlassRun == 0)
+                progress?.Invoke(90 + (int)(10L * first / Settings.Count));
             // Check every large allocation before starting a long render.
             while (BlockSize < Count && nextTail < batches.Length)
             {
                 ref var batch = ref batches[nextTail];
                 int last = batch.Range.First + batch.Range.Length - 1 - first;
                 if (last >= BlockSize) break;
-                uint offset = batch.Range.Bytes - 16;
-                Download(batch.Positions, tail[..1], offset);
-                Download(batch.Velocities, tail[1..], offset);
+                uint offset = batch.Range.Bytes - batch.Range.Stride;
+                Download(batch.Positions, tail[..1], offset, packedW: 1);
+                Download(batch.Velocities, tail[1..], offset, packedW: 0);
                 if (tail[0] != block[last] || tail[1] != block[last + BlockSize])
                     throw new InvalidOperationException($"Particle buffer {nextTail} differs from the upload. Try a smaller particle count.");
                 nextTail++;
             }
         }
+        if (Settings.StreamGlass) progress?.Invoke(100);
     }
 
-    public void Rewind()
+    public void Rewind(Action<int>? progress = null)
     {
         Step = 0;
         previous = null;
         ResetGalaxy();
         densityReady = false;
         if (BlockSize == Count) UploadBlock(0);
-        else Seed(null);
+        else Seed(progress);
     }
 
     // A null compute list requests immediate submission per dispatch. This
@@ -280,6 +298,13 @@ unsafe sealed partial class WebMesh : IDisposable
     // and reductions are dispatched once, with the full count for normalization.
     void DispatchParticles(SDL_GPUCommandBuffer* cmd, Kernel k, Parameters parameters, SDL_GPUComputePipeline*[]? local = null)
     {
+        // A compact run saves one value per cell instead of one per body.
+        if (Settings.Compact && k == Kernel.SampleDensity)
+        {
+            uint cells = local == null ? Cells : 128u*128*128;
+            Dispatch(cmd, k, cells / 128, parameters, local);
+            return;
+        }
         for (int i = 0; i < batches.Length; i++)
         {
             uint n = k == Kernel.Gather ? SampleCount : (uint)batches[i].Range.Length;
@@ -301,6 +326,7 @@ unsafe sealed partial class WebMesh : IDisposable
         if (immediate) cmd = Need(SDL_AcquireGPUCommandBuffer(gpu));
         ref var data = ref batches[batch];
         parameters.Range = tracers ? new(0, (int)parameters.Count) : data.Range;
+        parameters.DensityStart = DensityStart + (local != null && k == Kernel.SampleDensity ? Cells : 0);
         SDL_GPUStorageBufferReadWriteBinding* buffers = stackalloc SDL_GPUStorageBufferReadWriteBinding[3];
         buffers[0] = new() { buffer = field };
         buffers[1] = new() { buffer = tracers ? diskPositions : data.Positions };
@@ -325,6 +351,9 @@ unsafe sealed partial class WebMesh : IDisposable
         float dt = (float)Settings.StepSize;
         if (steps == 0) return;
         if (Settings.Galaxy != null) throw new InvalidOperationException("Use AdvanceTo for Galaxy mode.");
+        // A compact frame samples at the final positions. Deposit after the
+        // drift in Project, independent of screen resizing and preview gaps.
+        if (Settings.Compact) cacheDensity = false;
         Solve(batches.Length > 1 ? null : cmd, steps, dt, MathF.Exp(-0.5f * dt), cacheDensity: cacheDensity);
         densityReady = cacheDensity;
         Step += steps;
@@ -364,19 +393,19 @@ unsafe sealed partial class WebMesh : IDisposable
         }
     }
 
-    Vector3[] CreateGlass(Action<int>? progress)
+    void CreateGlass(Vector4[] seed, Action<int>? progress)
     {
         // Start from uniform independent points. Damped, repulsive PM steps remove
         // large-scale shot noise without imposing rows or a preferred orientation.
         progress?.Invoke(0);
         var random = new Random(781);
-        var seed = new Vector4[2 * BlockSize];
-        for (int first = 0; first < Count; first += BlockSize)
+        if (Settings.StreamGlass) UploadSortedRuns(random, seed, progress);
+        else
         {
-            for (int i = 0; i < Math.Min(BlockSize, Settings.Count - first); ++i)
+            for (int i = 0; i < Settings.Count; ++i)
                 seed[i] = new(random.NextSingle() * M, random.NextSingle() * M, random.NextSingle() * M, 1);
             Stage(seed);
-            UploadBlock(first);
+            UploadBlock(0);
         }
         for (int start = 0; start < GlassSteps; start += BatchSize)
         {
@@ -384,12 +413,29 @@ unsafe sealed partial class WebMesh : IDisposable
             var cmd = BeginCompute();
             Solve(cmd, BatchSize, 0.28f - (start / 8) * 0.04f, 0.76f, start);
             EndCompute(cmd);
-            progress?.Invoke((start + BatchSize) * 100 / GlassSteps);
+            int pct = (start + BatchSize) * 100 / GlassSteps;
+            progress?.Invoke(Settings.StreamGlass ? 30 + 60*pct/100 : pct);
         }
+    }
 
-        // Drop the relaxation velocities. Only the cosmological growing mode
-        // should contribute to the initial velocities of a new run.
-        return WebSeed.OrderGlass(Settings.Count, seed, (first, points) => DownloadParticles(first, points));
+    void UploadSortedRuns(Random random, Vector4[] seed, Action<int>? progress)
+    {
+        int run = Math.Min(WebSeed.GlassRun, Settings.Count);
+        var input = new Vector3[run];
+        var sorted = new Vector3[run];
+        for (int start = 0; start < Settings.Count; start += run)
+        {
+            int count = Math.Min(run, Settings.Count - start);
+            WebSeed.SortedRandom(random, input.AsSpan(0, count), sorted.AsSpan(0, count));
+            for (int first = 0; first < count; first += BlockSize)
+            {
+                int length = Math.Min(BlockSize, count - first);
+                for (int j = 0; j < length; j++) seed[j] = new(sorted[first+j], 1);
+                Stage(seed);
+                UploadBlock(start + first);
+            }
+            progress?.Invoke((int)(30L * (start + count) / Settings.Count));
+        }
     }
 
     void DownloadParticles(int first, Span<Vector4> values, bool velocities = false)
@@ -399,7 +445,8 @@ unsafe sealed partial class WebMesh : IDisposable
             ref var batch = ref batches[first / Settings.ParticlesPerBuffer];
             int offset = first - batch.Range.First;
             int n = Math.Min(Math.Min(batch.Range.Length - offset, BlockSize), values.Length);
-            Download(velocities ? batch.Velocities : batch.Positions, values[..n], (uint)offset * 16);
+            Download(velocities ? batch.Velocities : batch.Positions, values[..n], (uint)offset * batch.Range.Stride,
+                packedW: velocities ? 0 : 1);
             first += n;
             values = values[n..];
         }
@@ -418,11 +465,12 @@ unsafe sealed partial class WebMesh : IDisposable
         DownloadParticles(0, values, velocities: true);
     }
 
-    void Download(SDL_GPUBuffer* source, Span<Vector4> points, uint offset = 0)
+    void Download(SDL_GPUBuffer* source, Span<Vector4> points, uint offset = 0, float? packedW = null)
     {
+        bool compact = Settings.Compact && packedW.HasValue;
         SDL_GPUTransferBufferCreateInfo info = new()
         {
-            size = (uint)points.Length * 16, usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD
+            size = (uint)points.Length * (compact ? 12u : 16u), usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD
         };
         var read = Need(SDL_CreateGPUTransferBuffer(gpu, &info));
         try
@@ -436,7 +484,15 @@ unsafe sealed partial class WebMesh : IDisposable
             SubmitAndWait(cmd);
             nint mapped = SDL_MapGPUTransferBuffer(gpu, read, false);
             Check(mapped != 0);
-            try { new ReadOnlySpan<Vector4>((void*)mapped, points.Length).CopyTo(points); }
+            try
+            {
+                if (compact)
+                {
+                    var data = new ReadOnlySpan<Vector3>((void*)mapped, points.Length);
+                    for (int i = 0; i < data.Length; i++) points[i] = new(data[i], packedW.GetValueOrDefault());
+                }
+                else new ReadOnlySpan<Vector4>((void*)mapped, points.Length).CopyTo(points);
+            }
             finally { SDL_UnmapGPUTransferBuffer(gpu, read); }
         }
         finally { SDL_ReleaseGPUTransferBuffer(gpu, read); }
@@ -552,6 +608,8 @@ unsafe sealed partial class WebMesh : IDisposable
             DensityScale = densityScale,
             Exposure = 1.25f * exposure
         };
+        // Compact lighting also needs the exact patch center during the zoom.
+        p.Spin = new(center, 0);
         // Only the optional instantaneous kick needs a transition in velocity tint.
         if (tracking && Galaxy.RotateHalo && Galaxy.SpinSteps == 0 && Appearance.Palette == WebPalette.Adaptive)
         {
