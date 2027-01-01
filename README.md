@@ -2,6 +2,8 @@
 
 A desktop 3D gravity simulator with three modes. **Isolated cloud** uses a double-precision CPU integrator and switchable CPU or GPU Barnes–Hut gravity. **Cosmic Web** evolves a periodic, expanding volume on the GPU. **[Galaxy](docs/galaxy.md)** follows one halo and spins its existing particles or adds a rotating disk of massless tracers. SDL3 displays the result and a separate control panel.
 
+[Watch 1 billion particles form the cosmic web on YouTube](https://www.youtube.com/watch?v=YjV9NRDURXg) (4K, 2:39)
+
 ![16,384 rotating particles at step 880](docs/rotating.png)
 
 ![Cosmic Web at step 512 with 8,000,000 particles in a fixed slice](docs/cosmic-web.png)
