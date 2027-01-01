@@ -45,14 +45,22 @@ def film(frames, out):
                "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
                "setparams=colorspace=bt709:range=limited,ass=opening.ass")
     title = "Cosmic Web - From Glass to Galaxy | Retribution - 1B Adaptive with local damping"
-    subprocess.run([
-        *FFMPEG, "-stats", "-framerate", "30", "-start_number", "0",
-        "-i", frames / "frame-%06d.png", "-i", TRACK, "-map", "0:v", "-map", "1:a",
-        "-t", "159", "-vf", filters, *video(title, "medium"),
-        "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709",
-        "-af", "aresample=48000,volume=-6.5dB,afade=t=out:st=157.8:d=1.2",
-        *AAC, out / f"{NAME}-4k.mp4",
-    ], cwd=HERE, check=True)
+    # The titled film copied an existing AAC track. Encode it first so
+    # FFmpeg records its measured bitrate in the final MP4.
+    with tempfile.TemporaryDirectory(dir=out) as temp:
+        track = Path(temp) / "film.m4a"
+        subprocess.run([
+            *FFMPEG, "-i", TRACK, "-t", "159", "-map", "0:a",
+            "-af", "aresample=48000,volume=-6.5dB,afade=t=out:st=157.8:d=1.2",
+            *AAC, track,
+        ], check=True)
+        subprocess.run([
+            *FFMPEG, "-stats", "-framerate", "30", "-start_number", "0",
+            "-i", frames / "frame-%06d.png", "-i", track, "-map", "0:v", "-map", "1:a",
+            "-t", "159", "-vf", filters, *video(title, "medium"),
+            "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709",
+            "-c:a", "copy", out / f"{NAME}-4k.mp4",
+        ], cwd=HERE, check=True)
 
 
 def loop_audio(path):
