@@ -184,3 +184,9 @@ dotnet test tests -c Release --filter FullyQualifiedName~GpuGravityTests
 - The explicit hardware test exercises device switches and buffer resizing. Set `GRAVITY_TEST_BACKEND` to select a different graphics API.
 
 See the [65,536-body performance and accuracy comparison](docs/gpu-scaling.md), [first GPU implementation](docs/gpu-results.md), [original design](DESIGN.md), [native traversal comparison](docs/native-comparison.md) and [initial shader experiment](docs/gpu-walk.md).
+
+## License
+
+Gravity Cloud's code and documentation are available under the [MIT License](LICENSE). Third-party dependencies retain their own licenses.
+
+The bundled soundtrack, *Retribution* by Mehul Choudhary, is licensed separately under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). If you publish a video using the track, include the [music credits and details of any edits](tools/retribution/README.md#music).
