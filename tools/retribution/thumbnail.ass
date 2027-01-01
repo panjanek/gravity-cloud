@@ -1,0 +1,22 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1920
+PlayResY: 1080
+LayoutResX: 1920
+LayoutResY: 1080
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Title,Segoe UI,90,&H00FFFAF5,&H00FFFAF5,&H000C0400,&H000C0400,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:34.00,0:00:36.00,Title,,0,0,0,,{\an5\pos(962,458)\fnSegoe UI\b1\fs210\fsp4\1c&H120600&\3c&H120600&\alpha&H25&\bord24\blur46}1 BILLION PARTICLES
+Dialogue: 1,0:00:34.00,0:00:36.00,Title,,0,0,0,,{\an5\pos(962,458)\fnSegoe UI\b1\fs210\fsp4\1c&H120600&\3c&H120600&\alpha&H35&\bord5\blur11}1 BILLION PARTICLES
+Dialogue: 2,0:00:34.00,0:00:36.00,Title,,0,0,0,,{\an5\pos(962,458)\fnSegoe UI\b1\fs210\fsp4\1c&HFFF9F4&\bord0\blur0.4}1 BILLION PARTICLES
+Dialogue: 0,0:00:34.00,0:00:36.00,Title,,0,0,0,,{\an5\pos(963,648)\fnSegoe UI Semibold\b0\fs125\fsp6\1c&H120600&\3c&H120600&\alpha&H25&\bord14\blur28}A GRAVITY SIMULATION
+Dialogue: 1,0:00:34.00,0:00:36.00,Title,,0,0,0,,{\an5\pos(963,648)\fnSegoe UI Semibold\b0\fs125\fsp6\1c&H120600&\3c&H120600&\alpha&H35&\bord3\blur6}A GRAVITY SIMULATION
+Dialogue: 2,0:00:34.00,0:00:36.00,Title,,0,0,0,,{\an5\pos(963,648)\fnSegoe UI Semibold\b0\fs125\fsp6\1c&HFFF1E0&\bord0\blur0.4}A GRAVITY SIMULATION

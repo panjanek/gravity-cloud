@@ -1,0 +1,25 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+LayoutResX: 1080
+LayoutResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Title,Segoe UI,90,&H00FFFAF5,&H00FFFAF5,&H000C0400,&H000C0400,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:01.00,0:00:04.80,Title,,0,0,0,,{\an5\pos(509,426)\fnSegoe UI\b1\fs184\fsp6\fad(400,600)\1c&H120600&\3c&H120600&\alpha&H20&\bord24\blur40}1 BILLION
+Dialogue: 1,0:00:01.00,0:00:04.80,Title,,0,0,0,,{\an5\pos(509,426)\fnSegoe UI\b1\fs184\fsp6\fad(400,600)\1c&H120600&\3c&H120600&\alpha&H42&\bord5\blur9}1 BILLION
+Dialogue: 2,0:00:01.00,0:00:04.80,Title,,0,0,0,,{\an5\pos(509,426)\fnSegoe UI\b1\fs184\fsp6\fad(400,600)\1c&HFFFAF4&\bord0\blur3\t(0,400,\blur0.35)\t(3200,3800,\blur3)}1 BILLION
+Dialogue: 0,0:00:01.00,0:00:04.80,Title,,0,0,0,,{\an5\pos(508.5,583)\fnSegoe UI\b1\fs168\fsp5\fad(400,600)\1c&H120600&\3c&H120600&\alpha&H20&\bord22\blur37}PARTICLES
+Dialogue: 1,0:00:01.00,0:00:04.80,Title,,0,0,0,,{\an5\pos(508.5,583)\fnSegoe UI\b1\fs168\fsp5\fad(400,600)\1c&H120600&\3c&H120600&\alpha&H42&\bord4\blur8}PARTICLES
+Dialogue: 2,0:00:01.00,0:00:04.80,Title,,0,0,0,,{\an5\pos(508.5,583)\fnSegoe UI\b1\fs168\fsp5\fad(400,600)\1c&HFFFAF4&\bord0\blur3\t(0,400,\blur0.35)\t(3200,3800,\blur3)}PARTICLES
+Dialogue: 0,0:00:01.00,0:00:04.80,Title,,0,0,0,,{\an5\pos(508,718)\fnSegoe UI\b1\fs105\fsp4\fad(400,600)\1c&H120600&\3c&H120600&\alpha&H20&\bord14\blur23}UNDER GRAVITY
+Dialogue: 1,0:00:01.00,0:00:04.80,Title,,0,0,0,,{\an5\pos(508,718)\fnSegoe UI\b1\fs105\fsp4\fad(400,600)\1c&H120600&\3c&H120600&\alpha&H42&\bord3\blur5}UNDER GRAVITY
+Dialogue: 2,0:00:01.00,0:00:04.80,Title,,0,0,0,,{\an5\pos(508,718)\fnSegoe UI\b1\fs105\fsp4\fad(400,600)\1c&HFFEAC8&\bord0\blur3\t(0,400,\blur0.35)\t(3200,3800,\blur3)}UNDER GRAVITY

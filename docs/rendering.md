@@ -131,6 +131,8 @@ The eight groups of 64M particles each have a position buffer and a velocity buf
 
 ### Preview Retribution at 1B
 
+For the full production run and both finished cuts, use the [1B export script](../tools/retribution/README.md). It uses the same preset with Direct3D 12 and adds the titles and music outside the simulator.
+
 The viewer and CLI accept `1000000000` for Web or Galaxy with Glass. The following command keeps the Retribution timeline, Shell camera, Adaptive palette, gradual halo rotation and strong local damping. It writes three 4K PNGs. A late preview still needs every preceding gravity step.
 
 ```sh
@@ -157,10 +159,10 @@ For the previous 64M version without cooling, run
 dotnet run -c Release --project cli -- render --config examples/retribution-32m-720p.json --n 64000000 --size 1920x1080 --out renders/retribution-64m-adaptive-1080p --resume
 ```
 
-Add music separately with FFmpeg using a local copy of *Retribution* by Mehul Choudhary. The following command preserves the 30 fps timing and adds short opening and closing fades. This example uses the 128M preset. If you specified `--out`, use that frame directory as the first input. For the 64M cuts, substitute `64m-local-1080p` or `64m-adaptive-1080p` and update the title. Generated frames, music and movies stay outside Git.
+Add music separately with FFmpeg using the [included recording](../tools/retribution/README.md#music) of *Retribution* by Mehul Choudhary. The following command preserves the 30 fps timing and adds short opening and closing fades. This example uses the 128M preset. If you specified `--out`, use that frame directory as the first input. For the 64M cuts, substitute `64m-local-1080p` or `64m-adaptive-1080p` and update the title. Generated frames and movies stay outside Git.
 
 ```sh
-ffmpeg -n -framerate 30 -i renders/retribution-128m-local-1080p/frame-%06d.png -i "retribution-by-mehul-choudhary.mp3" -map 0:v:0 -map 1:a:0 -t 159 -vf "format=gbrp,fade=t=in:s=0:n=20,fade=t=out:s=4734:n=35,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" -c:v libx264 -preset medium -crf 13 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709 -af "aresample=48000,volume=-6.5dB,afade=t=out:st=157.8:d=1.2" -c:a aac -b:a 320k -movflags +faststart -metadata title="Cosmic Web - From Glass to Galaxy | Retribution - 128M Adaptive with local damping" -metadata comment="Music by Mehul Choudhary - Retribution" renders/glass-to-galaxy-retribution-128m-local-1080p.mp4
+ffmpeg -n -framerate 30 -i renders/retribution-128m-local-1080p/frame-%06d.png -i tools/retribution/retribution.mp3 -map 0:v:0 -map 1:a:0 -t 159 -vf "format=gbrp,fade=t=in:s=0:n=20,fade=t=out:s=4734:n=35,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p" -c:v libx264 -preset medium -crf 13 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -x264-params colorprim=bt709:transfer=bt709:colormatrix=bt709 -af "aresample=48000,volume=-6.5dB,afade=t=out:st=157.8:d=1.2" -c:a aac -b:a 320k -movflags +faststart -metadata title="Cosmic Web - From Glass to Galaxy | Retribution - 128M Adaptive with local damping" -metadata comment="Music by Mehul Choudhary - Retribution" renders/glass-to-galaxy-retribution-128m-local-1080p.mp4
 ```
 
 For the 32M, 720p sequence, substitute `renders/retribution-32m-spinup-720p/frame-%06d.png` and choose a different output filename.

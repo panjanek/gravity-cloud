@@ -29,6 +29,8 @@ SDL selects a GPU backend automatically. Use `--backend vulkan`, `--backend dire
 
 ## Render a video sequence
 
+The [Retribution export guide](tools/retribution/README.md) reproduces the one-billion-particle 4K film, looping vertical Short and both thumbnails from one simulation.
+
 The [offline renderer](docs/rendering.md) writes a numbered sequence of lossless PNGs without opening the viewer. Use **Export** or **E** in the viewer to save the current settings and camera, or try the [Cosmic Web](examples/cosmic-web.json) and [rotating cloud](examples/rotating-cloud.json) examples. The first command checks the 4K plan. The second renders five frames. The last renders all 1,800 frames, reusing verified previews.
 
 ```sh
